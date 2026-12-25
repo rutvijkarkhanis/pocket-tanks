@@ -2,6 +2,6 @@
 <resources>
     <string name="app_name">High Tide Grudge</string>
     <string name="title_activity_main">High Tide Grudge</string>
-    <string name="package_name">com.hightidegrudge.game</string>
-    <string name="custom_url_scheme">com.hightidegrudge.game</string>
+    <string name="package_name">com.hightide.app</string>
+    <string name="custom_url_scheme">com.hightide.app</string>
 </resources>

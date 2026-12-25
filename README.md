@@ -81,7 +81,7 @@ npm run android:bundle
 # → android/app/build/outputs/bundle/release/app-release.aab
 ```
 
-The app id, `com.hightidegrudge.game`, cannot change after the first upload. Before charging anyone, wire Google Play Billing to `pay.charge` in `js/meta.js`.
+The app id, `com.hightide.app`, cannot change after the first upload. Before charging anyone, wire Google Play Billing to `pay.charge` in `js/meta.js`.
 
 ## iPhone
 
