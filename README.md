@@ -62,11 +62,26 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 
 `npm run android:sync` only copies and syncs; `npm run android:open` opens the project in Android Studio. Run a sync after any change to the game files.
 
-This is a debug build, for installing on your own phones. Before Google Play it still needs:
+The APK is a debug build, for installing on your own phones. Google Play wants a signed bundle instead.
 
-- your own app id in `capacitor.config.json` and `android/app/build.gradle` (now `com.hightidegrudge.game`), which cannot change after the first upload
-- a release keystore and a signed app bundle (`./gradlew bundleRelease`)
-- Google Play Billing wired to `pay.charge` in `js/meta.js` for the pearl packs
+### Build for Google Play
+
+Put your upload key's details in `android/keystore.properties`, which git ignores:
+
+```
+storeFile=/full/path/to/upload-key.jks
+storePassword=...
+keyAlias=upload
+```
+
+Raise `versionCode` in `android/app/build.gradle` by one for every upload, then:
+
+```
+npm run android:bundle
+# → android/app/build/outputs/bundle/release/app-release.aab
+```
+
+The app id, `com.hightidegrudge.game`, cannot change after the first upload. Before charging anyone, wire Google Play Billing to `pay.charge` in `js/meta.js`.
 
 ## iPhone
 

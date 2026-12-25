@@ -1,6 +1,20 @@
 apply plugin: 'com.android.application'
 
+// Your Play upload key. android/keystore.properties is not in git; see README.
+def keyFile = rootProject.file('keystore.properties'), keys = new Properties()
+if (keyFile.exists()) keyFile.withInputStream { keys.load(it) }
+
 android {
+    signingConfigs {
+        release {
+            if (keyFile.exists()) {
+                storeFile file(keys['storeFile'])
+                storePassword keys['storePassword']
+                keyAlias keys['keyAlias']
+                keyPassword keys['storePassword']
+            }
+        }
+    }
     namespace = "com.hightidegrudge.game"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
@@ -18,6 +32,7 @@ android {
     }
     buildTypes {
         release {
+            if (keyFile.exists()) signingConfig signingConfigs.release
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

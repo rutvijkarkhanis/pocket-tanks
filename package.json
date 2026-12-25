@@ -10,6 +10,7 @@
     "www": "node tools/www.js",
     "android:sync": "npm run www && cap sync android",
     "android:apk": "npm run android:sync && cd android && ./gradlew assembleDebug",
+    "android:bundle": "npm run android:sync && cd android && ./gradlew bundleRelease",
     "android:open": "cap open android",
     "ios:sync": "npm run www && cap sync ios"
   },
