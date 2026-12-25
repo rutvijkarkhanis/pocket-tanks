@@ -30,12 +30,28 @@ node tools/balance.js 1 100   # bot plays every level (about a minute)
 
 The game is a web app built for touch: one-finger slingshot controls, portrait or landscape, notch-safe layout, no scrolling or zooming. It is installable as it stands: `manifest.webmanifest`, the icons in `icons/` and the offline cache in `sw.js` let Chrome on Android add it to the home screen, full screen, and run it without a connection.
 
-Checked so far in Chromium with Pixel 7 emulation (touch input, both orientations, install files, offline reload). Not yet run on a physical phone.
+Checked so far in Chromium with Pixel 7 emulation (touch input, both orientations, install files, offline reload), and the APK builds. Not yet run on a physical phone or an emulator.
 
-To ship on Google Play, host the folder on HTTPS and wrap it one of two ways. Neither is set up in this repo yet:
+### Build the APK
 
-- **Trusted Web Activity** (Bubblewrap): smallest app, updates when the site updates. Needs a Digital Asset Links file on the host.
-- **Capacitor**: bundles the files into the app, and is the easier route to Google Play Billing for the pearl packs.
+The Android app is a [Capacitor](https://capacitorjs.com) 8 wrapper in `android/`. It bundles the game files, so the app needs no network. It runs full screen, and Android's back button leaves a level (after asking) or closes the app from the map.
+
+You need Node 22 or later, JDK 21, and the Android SDK (platform 36, build-tools 36) with `ANDROID_HOME` set. Android Studio installs the last two.
+
+```
+npm install
+npm run android:apk    # copies the game to www/, syncs, builds
+# → android/app/build/outputs/apk/debug/app-debug.apk
+adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+`npm run android:sync` only copies and syncs; `npm run android:open` opens the project in Android Studio. Run a sync after any change to the game files.
+
+This is a debug build, for installing on your own phones. Before Google Play it still needs:
+
+- your own app id in `capacitor.config.json` and `android/app/build.gradle` (now `com.hightidegrudge.game`), which cannot change after the first upload
+- a release keystore and a signed app bundle (`./gradlew bundleRelease`)
+- Google Play Billing wired to `pay.charge` in `js/meta.js` for the pearl packs
 
 ## Controls
 

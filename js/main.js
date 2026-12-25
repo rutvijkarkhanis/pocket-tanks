@@ -265,7 +265,13 @@ function frame(now) {
   } else if (game.phase === 'over' && game.time > 2.5) toMap();
 }
 
-if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {}); // offline play once installed
+// Inside the Android app the files are already on the phone; on the web, a service worker keeps them for offline play.
+const native = window.Capacitor?.isNativePlatform?.() ? window.Capacitor.Plugins.App : null;
+if (native) native.addListener('backButton', () => { // Android's back: leave the level (after asking), or the app from the map
+  if (document.querySelector('dialog[open]')) return; // a question is on screen: answer it with its own buttons
+  if (match) quit(); else native.exitApp();
+});
+else if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
 showMute();
 toMap();
 requestAnimationFrame(frame);

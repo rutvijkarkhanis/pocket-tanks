@@ -1,3 +1,5 @@
+/* Grandstander by Tyler Finck, SIL Open Font License 1.1. Bundled so the app needs no network. */
+@font-face { font-family: 'Grandstander'; font-weight: 100 900; font-display: swap; src: url(../fonts/grandstander.woff2) format('woff2'); }
 /* One fixed palette: the coves set their own light, so the interface does not follow the theme. */
 :root { color-scheme: light; --ink: #10343d; --soft: #47686f; --foam: #f3fbf8; --line: #bfdcd8; --red: #f4543f; --blue: #3f6fe8; --sun: #ffd23f; }
 * { box-sizing: border-box; min-width: 0; }

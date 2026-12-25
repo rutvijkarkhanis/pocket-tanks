@@ -1,0 +1,7 @@
+{
+  "appId": "com.hightidegrudge.game",
+  "appName": "High Tide Grudge",
+  "webDir": "www",
+  "backgroundColor": "#2f9aa3",
+  "android": { "allowMixedContent": false }
+}
