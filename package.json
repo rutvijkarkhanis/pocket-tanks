@@ -20,6 +20,8 @@
     "@capacitor/ios": "^8.7.2"
   },
   "devDependencies": {
-    "@capacitor/cli": "^8.7.2"
+    "@capacitor/cli": "^8.7.2",
+    "peer": "^1.0.2",
+    "peerjs": "^1.5.5"
   }
 }

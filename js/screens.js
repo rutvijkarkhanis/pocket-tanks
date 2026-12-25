@@ -1,7 +1,11 @@
 // Menus and pop-ups: the level map, level intro, win and lose screens, shop, league and daily gift.
-import { SHELLS, ITEMS, BOOSTS } from './items.js';
+import { ITEMS, BOOSTS, HAND_ITEMS } from './items.js';
 import { COVES } from './terrain.js';
-import { LEVELS, WORLDS, goalText } from './levels.js';
+import { LEVELS, WORLDS, goalText, unlockedAt } from './levels.js';
+import { CREW, FOES, PERKS, SPARE, fighter } from './characters.js';
+import { CHAPTERS, before, after } from './story.js';
+import { PICKS } from './game.js';
+import { connect, cleanCode } from './net.js';
 import { drawCrab, drawItem, drawBoost, drawBlock } from './art.js';
 import { play } from './audio.js';
 import * as meta from './meta.js';
@@ -47,12 +51,8 @@ export function radios(box, ids, picked, make, choose) {
     return b;
   }));
 }
-function shellPicker(box, picked, color, choose) {
-  radios(box, Object.keys(SHELLS), picked, (b, id) => {
-    b.append(picture(78, 72, 0.92, (c) => { c.translate(4, 32); drawCrab(c, { shell: id, color, angle: 40, health: 1, t: 0 }); }), SHELLS[id].name);
-    b.title = SHELLS[id].tip;
-  }, choose);
-}
+/** A crab's portrait. who: anything with a shell, hat and colour. */
+const portrait = (who, w, h, scale, opts = {}) => picture(w, h, scale, (c) => { c.translate(-2, h / scale / 2 - 6); drawCrab(c, { shell: who.shell, hat: who.hat, color: who.color, angle: 40, health: 1, t: 0, ...opts }); });
 function show(id, ...kids) {
   const d = $(id);
   d.replaceChildren(...kids.flat().filter(Boolean));
@@ -93,7 +93,7 @@ function node(L, x) {
   const s = save.stars[L.n] || 0, locked = L.n > save.level, boss = L.kind === 'boss';
   const b = el('button', {
     class: `node ${L.kind}`, style: `--x:${x.toFixed(3)}`,
-    'aria-label': `Level ${L.n}${boss ? ', boss' : L.kind === 'hard' ? ', hard' : ''}${locked ? ', locked' : s ? `, ${s} of 3 stars` : ''}`,
+    'aria-label': `Level ${L.n}${boss ? ', boss' : L.kind === 'duel' ? ', duel' : L.kind === 'hard' ? ', hard' : ''}${locked ? ', locked' : s ? `, ${s} of 3 stars` : ''}`,
     onclick: () => { play('tap'); intro(L.n); },
   }, el('b', {}, boss ? `Boss ${L.n}` : String(L.n)), s ? starRow(s) : null);
   b.disabled = locked;
@@ -119,42 +119,107 @@ export function map() {
 
 // ---- level intro --------------------------------------------------------------------
 const STREAK = ['', 'a free Spyglass', 'a free Spyglass and Power conch', 'a free Spyglass, a Power conch and an extra throw'];
-export function intro(n) {
-  const L = LEVELS[n - 1], best = save.stars[n] || 0, s = Math.min(save.streak, 3);
+export async function intro(n, told = false) {
+  if (!told && before[n] && !save.seen['b' + n]) { save.seen['b' + n] = 1; meta.store(); await scene(before[n], CHAPTERS.findIndex((c) => c.at === n)); }
+  const L = LEVELS[n - 1], best = save.stars[n] || 0, s = Math.min(save.streak, 3), me = campaigner(L);
   const hut = [['wood', -38, -26, 14, 52], ['wood', 38, -26, 14, 52], ['crab', 0, -15, 34, 30], [n > 5 ? 'glass' : 'wood', 0, -58, 106, 12], ['crab', 0, -79, 34, 30]];
   const art = L.foe
-    ? picture(240, 120, 1.5, (c) => { c.translate(-8, 36); c.scale(L.foe.size, L.foe.size); drawCrab(c, { shell: L.foe.shell, color: 1, angle: 140, health: 1, t: 0 }); })
+    ? portrait(L.foe, 240, 120, 1.25 * L.foe.size, { angle: 140 })
     : picture(240, 120, 1.25, (c) => hut.forEach(([kind, x, y, w, h], i) => { c.save(); c.translate(x, y + 44); drawBlock(c, { kind, w, h, x: i, shell: i > 3 ? 'cup' : 'can' }); c.restore(); }));
   art.className = 'art';
+  const kit = ['pebble', me.sig, ...(L.unlock && L.unlock !== me.sig ? [L.unlock] : []), ...me.picks.filter((k) => k !== L.unlock)].slice(0, PICKS + 2);
   show('sheet',
     el('p', { class: 'note' }, `${WORLDS[L.world].name} · Level ${n}`),
     el('h2', {}, L.foe ? L.foe.name : L.count === 1 ? 'Evict the squatter' : 'Evict the squatters'),
     art,
     el('p', {}, goalText(L)),
     L.foe?.line && el('p', { class: 'note' }, L.foe.line),
-    el('p', {}, L.kind === 'boss' && el('span', { class: 'tag red' }, 'Boss'), L.kind === 'hard' && el('span', { class: 'tag red' }, 'Hard level'), ' ', L.tag && el('span', { class: 'tag' }, L.tag)),
-    L.unlock && el('div', { class: 'card' }, picture(46, 46, 1.45, (c) => drawItem(c, L.unlock)), el('div', {}, el('b', {}, `New find: ${ITEMS[L.unlock].name}`), ITEMS[L.unlock].tip)),
+    n === 3 && el('p', {}, el('b', {}, 'They throw back now. '), 'A red ring shows where. Walk out of it, or knock out the crab marked with a ! first.'),
+    el('p', {}, L.kind === 'boss' && el('span', { class: 'tag red' }, 'Boss'), L.kind === 'duel' && el('span', { class: 'tag red' }, 'Duel'), L.kind === 'hard' && el('span', { class: 'tag red' }, 'Hard level'), ' ', L.tag && el('span', { class: 'tag' }, L.tag)),
+    L.unlock && el('div', { class: 'card' }, picture(46, 46, 1.45, (c) => drawItem(c, L.unlock)), el('div', {}, el('b', {}, `New weapon: ${ITEMS[L.unlock].name}`), ITEMS[L.unlock].tip)),
+    el('div', { class: 'card' }, portrait(me, 46, 46, 0.55), el('div', {}, el('b', {}, me.name), el('span', { class: 'kit' }, kit.map((k) => picture(26, 26, 0.8, (c) => drawItem(c, k))))),
+      button('Change', () => loadout({ title: 'Your crab and weapons', who: save, weapons: unlockedAt(Math.max(save.level, n)), crew: Object.keys(CREW).filter((id) => meta.joined(id)), back: () => { meta.store(); intro(n, true); }, go: () => { meta.store(); intro(n, true); }, goText: 'Done' }))),
     s > 0 && el('p', {}, el('span', { class: 'tag' }, `${save.streak}-win streak`), ` You start with ${STREAK[s]}.`),
     el('p', { class: 'note' }, best ? ['Best so far: ', starRow(best), '. '] : '', `Three stars: win with ${L.star[1]} throws to spare.`),
     el('div', { class: 'pair' }, button('Back', () => close('sheet')), button('Play', () => { close('sheet'); api.startLevel(n); }, 'hot')));
 }
 
+// ---- story ----------------------------------------------------------------------------
+/** Play a scene, a line per tap. chapter: index of the chapter it opens, or -1. */
+export function scene(lines, chapter = -1) {
+  return new Promise((done) => {
+    let i = -1;
+    const next = () => {
+      if (++i >= lines.length) { close('scene'); return done(); }
+      play('tap');
+      const [who, text] = lines[i], c = who === null ? null : CREW[who] || FOES[who], left = who in CREW;
+      show('scene',
+        el('div', { class: `stage${left ? '' : ' right'}` }, c ? portrait(c, 220, 190, left ? 2 : 2.3, { angle: left ? 40 : 140 }) : chapter >= 0 && el('div', { class: 'chapter' }, el('small', {}, `Chapter ${chapter + 1}`), CHAPTERS[chapter].title)),
+        el('div', { class: 'say' }, c && el('b', {}, c.name), el('p', {}, text),
+          el('div', { class: 'pair' }, button('Skip', () => { i = lines.length; next(); }), button(i === lines.length - 1 ? 'Go' : 'Next', next, 'hot'))));
+      $('scene').querySelector('.hot').focus();
+    };
+    next();
+  });
+}
+/** The scene that follows a first win, if there is one. */
+export async function epilogue(n) {
+  if (!after[n] || save.seen['a' + n]) return;
+  save.seen['a' + n] = 1; meta.store();
+  await scene(after[n]);
+}
+
+// ---- crab and weapons --------------------------------------------------------------------
+/** Top up a hand of picks, newest weapons first, so nobody starts with an empty slot. */
+const filled = (picks, weapons, sig) => {
+  const ok = picks.filter((k) => weapons.includes(k) && k !== sig);
+  for (const k of [...weapons].reverse()) if (ok.length < PICKS && k !== sig && !ok.includes(k)) ok.push(k);
+  return ok.slice(0, PICKS);
+};
+/** The player's own fighter for a level. */
+export const campaigner = (L) => fighter(save.crab, filled(save.picks, unlockedAt(Math.max(save.level, L.n)), CREW[save.crab].sig), { name: 'You' });
+
+/** Choose a crab and three weapons. who: { crab, picks }, changed in place. */
+function loadout(o, tip) {
+  const { who, crew, weapons } = o, c = CREW[who.crab], again = (t) => { const y = $('sheet').scrollTop; loadout(o, t); $('sheet').scrollTop = y; };
+  who.picks = who.picks.filter((k) => weapons.includes(k) && k !== c.sig);
+  const crabs = el('div', { class: 'crew', role: 'radiogroup', 'aria-label': 'Crab' });
+  radios(crabs, Object.keys(CREW), who.crab, (b, id) => {
+    b.append(portrait(CREW[id], 78, 72, 0.85), CREW[id].name);
+    if (!crew.includes(id)) { b.disabled = true; b.append(el('small', {}, `Beat level ${CREW[id].after}`)); }
+  }, (id) => { who.crab = id; again(); });
+  const kit = (k, on, extra) => el('button', { type: 'button', 'aria-pressed': on, title: ITEMS[k].tip, onclick: () => {
+    play('tap');
+    if (extra) return again(k);
+    if (on) who.picks = who.picks.filter((q) => q !== k); else who.picks = [...who.picks, k].slice(-PICKS);
+    again(k);
+  } }, picture(46, 46, 1.35, (x) => drawItem(x, k)), ITEMS[k].name, el('small', {}, extra || `×${ITEMS[k].ammo}`));
+  show('sheet', el('h2', {}, o.title), crabs,
+    el('p', {}, el('b', {}, `${c.name}: `), `${PERKS[c.perk]}. `, el('span', { class: 'note' }, c.line)),
+    el('h3', {}, `Weapons: ${who.picks.length} of ${PICKS} picked`),
+    el('div', { class: 'arsenal' }, kit(c.sig, true, `Always ×${ITEMS[c.sig].ammo}`), weapons.filter((k) => k !== c.sig).map((k) => kit(k, who.picks.includes(k)))),
+    el('p', { class: 'note', 'aria-live': 'polite' }, tip ? `${ITEMS[tip].name}: ${ITEMS[tip].tip}` : 'Tap a weapon to pick it. Pebbles never run out, and empty slots are filled for you.'),
+    o.extra?.(again),
+    el('div', { class: 'pair' }, button('Back', o.back), button(o.goText || 'Next', () => { who.picks = filled(who.picks, weapons, c.sig); o.go(); }, 'hot')));
+}
+
 // ---- win and lose ---------------------------------------------------------------------
-const victor = (shell, color, opts = {}) => {
-  const c = picture(240, 150, 1.8, (x) => { x.translate(-6, 36); drawCrab(x, { shell, color, angle: 68, health: 1, t: 1, held: 'starfish', ...opts }); });
+const victor = (who, opts = {}) => {
+  const c = portrait(who, 240, 150, 1.6, { angle: 68, t: 1, held: 'starfish', ...opts });
   c.className = 'art';
   return c;
 };
 
 export function win({ L, stars, reward }) {
-  const total = meta.totalStars(), last = L.n === 100;
+  const total = meta.totalStars(), last = L.n === 100, joins = reward.first && Object.values(CREW).find((c) => c.after === L.n);
   show('result',
-    victor(save.shell, 0),
+    victor(CREW[save.crab]),
     starRow(stars, 'huge'),
     el('h2', {}, last ? 'The cove is yours' : ['', 'Scraped through', 'Nicely done', 'Perfect tide'][stars]),
     el('p', {}, last ? 'Every rival has moved out.' : L.foe ? `${L.foe.name} is looking for a new shell.` : 'Not a squatter left.'),
     el('ul', { class: 'rewards' },
       reward.pearls > 0 && el('li', {}, pearls(`+${reward.pearls} pearls`)),
+      joins && el('li', {}, `${joins.name} can now be played`),
       reward.chests.map((k) => el('li', {}, `Star chest opened: ${BOOSTS[k].name}`)),
       el('li', {}, `+${reward.pts} league points`),
       el('li', {}, `Win streak: ${save.streak}`)),
@@ -188,14 +253,15 @@ export function fail({ L, game }) {
 }
 
 export function versusResult(match, game) {
-  const w = game.winner, i = Math.max(0, w), [a, b] = match.players;
+  const w = game.winner, i = Math.max(0, w), [a, b] = match.players, me = match.online ? match.me : 0;
   const rows = [['Damage dealt', 'dealt'], ['Best throw', 'best'], ['Most skips', 'skips']];
   show('result',
-    victor(match.players[i].shell, i, w < 0 ? { ko: true, held: null, health: 0.1 } : {}),
-    el('h2', {}, w < 0 ? 'Both shells cracked' : `${match.players[w].name} wins`),
-    el('p', {}, w < 0 ? 'Nobody gets the cove.' : 'The loser fetches the next shell.'),
+    victor(match.players[i], w < 0 ? { ko: true, held: null, health: 0.1 } : {}),
+    el('h2', {}, w < 0 ? 'Both shells cracked' : match.players[w].name === 'You' ? 'You win' : `${match.players[w].name} wins`),
+    el('p', {}, w < 0 ? 'Nobody gets the cove.' : (match.online || match.cpu) && w !== me ? 'Rematch?' : 'The loser fetches the next shell.'),
     el('dl', { id: 'score' }, [[a.name, '', b.name], ...rows.map(([l, k]) => [game.stats[0][k], l, game.stats[1][k]])].flatMap((r) => r.map((t, j) => el(j === 1 ? 'dt' : 'dd', {}, String(t))))),
-    el('div', { class: 'pair' }, button('Map', () => { close('result'); api.toMap(); }), button('Rematch', () => { close('result'); api.rematch(); }, 'hot')));
+    el('p', { class: 'note', id: 'rematchNote' }),
+    el('div', { class: 'pair' }, button('Map', () => { close('result'); api.toMap(); }), button('Rematch', () => { if (!match.online) close('result'); api.rematch(); }, 'hot')));
 }
 
 // ---- shop, hearts, league, daily, shell --------------------------------------------------
@@ -235,7 +301,7 @@ export function noHearts() {
     el('p', {}, 'Losing a level costs a heart, and one grows back every 25 minutes.'),
     el('p', {}, icon(HEART), ' ', el('b', { 'data-live': 'heart' })),
     el('button', { class: 'big', onclick: () => { if (meta.refill()) { play('coin'); close('sheet'); refresh(); toast('Hearts refilled'); } else shop(noHearts); } }, el('b', {}, 'Refill now'), el('small', {}, pearls(meta.PRICE.refill), ` · you have ${save.pearls}`)),
-    el('p', { class: 'note' }, 'Versus on one screen is always free.'),
+    el('p', { class: 'note' }, 'Battles are always free, online or off.'),
     el('div', { class: 'pair' }, button('Back', () => close('sheet')), button('Shop', () => shop(noHearts))));
   refresh();
 }
@@ -263,18 +329,86 @@ function daily() {
     el('div', { class: 'pair' }, el('span'), button('Done', () => close('sheet'))));
 }
 
-function shell() {
-  const box = el('div', { class: 'shellrow', role: 'radiogroup', 'aria-label': 'Shell' });
-  shellPicker(box, save.shell, 0, (id) => { save.shell = id; meta.store(); api.setShell(id); shell(); });
-  show('sheet', el('h2', {}, 'Pick your shell'), box, el('p', {}, SHELLS[save.shell].tip),
-    el('div', { class: 'pair' }, el('span'), button('Done', () => close('sheet'))));
+/** The crew, and the story so far. */
+function crewSheet() {
+  const names = { b: before, a: after };
+  loadout({ title: 'Your crew', who: save, weapons: unlockedAt(save.level), crew: Object.keys(CREW).filter((id) => meta.joined(id)), goText: 'Done',
+    back: () => { meta.store(); close('sheet'); api.setCrab(); }, go: () => { meta.store(); close('sheet'); api.setCrab(); },
+    extra: () => el('div', {}, el('h3', {}, 'The story so far'), el('div', { class: 'chapters' }, CHAPTERS.map((c, i) => {
+      const scenes = Object.keys(save.seen).filter((k) => { const n = +k.slice(1); return n >= c.at && n < c.at + 20 && names[k[0]]?.[n]; })
+        .sort((x, y) => +x.slice(1) - +y.slice(1) || (x[0] === 'b' ? -1 : 1));
+      const b = button(`${i + 1}. ${scenes.length ? c.title : 'Not yet reached'}`, async () => { for (const [j, k] of scenes.entries()) await scene(names[k[0]][+k.slice(1)], j ? -1 : i); });
+      b.disabled = !scenes.length;
+      return b;
+    }))) });
 }
 
-const duo = { shell: 'turban', cove: 'bar' };
-function setup() {
-  shellPicker($('shells2'), duo.shell, 1, (id) => { duo.shell = id; setup(); });
-  radios($('coves'), Object.keys(COVES), duo.cove, (b, id) => b.append(COVES[id].name, el('small', {}, COVES[id].tip)), (id) => { duo.cove = id; setup(); });
-  if (!$('setup').open) $('setup').showModal();
+// ---- battles: online, one screen, or the computer ------------------------------------------
+const duo = { a: { crab: 'pip', picks: [] }, b: { crab: 'marina', picks: [] }, cove: 'bar', skill: 0.6 };
+const everyone = Object.keys(CREW);
+/** Two fighters from two choices, never in the same colour. */
+export function pair(a, b, more = [{}, {}]) {
+  const p = [fighter(a.crab, a.picks, more[0]), fighter(b.crab, b.picks, more[1])];
+  if (a.crab === b.crab) p[1].color = SPARE;
+  return p;
+}
+const covePicker = (again) => {
+  const box = el('div', { id: 'coves', role: 'radiogroup', 'aria-label': 'Cove' });
+  radios(box, Object.keys(COVES), duo.cove, (b, id) => b.append(COVES[id].name, el('small', {}, COVES[id].tip)), (id) => { duo.cove = id; again(); });
+  return [el('h3', {}, 'Cove'), box];
+};
+function battle() {
+  if (!duo.a.picks.length) duo.a = { crab: save.crab, picks: [...save.battle] };
+  const card = (title, text, go) => el('button', { class: 'mode', onclick: () => { play('tap'); go(); } }, el('b', {}, title), text);
+  const keep = () => { save.battle = [...duo.a.picks]; meta.store(); };
+  const mine = (title, go, extra) => loadout({ title, who: duo.a, weapons: HAND_ITEMS, crew: everyone, back: battle, go: () => { keep(); go(); }, extra });
+  show('sheet', el('h2', {}, 'Battle'), el('p', {}, 'One against one, last shell standing. Every crab and weapon is open here, and it never costs a heart.'),
+    card('Play a friend online', 'Two phones, anywhere. Share a room code.', () => mine('Your crab and weapons', online, covePicker)),
+    card('Two players, one phone', 'Take turns on this device.', () => mine('Player one', () => loadout({ title: 'Player two', who: duo.b, weapons: HAND_ITEMS, crew: everyone, goText: 'Start',
+      back: battle, go: () => { close('sheet'); api.startVersus({ cove: duo.cove, players: pair(duo.a, duo.b) }); } }), covePicker)),
+    card('Against the computer', 'It walks, aims and throws back.', () => mine('Your crab and weapons', () => {
+      const foe = everyone[(Math.random() * everyone.length) | 0];
+      close('sheet');
+      api.startVersus({ cove: duo.cove, cpu: true, players: pair(duo.a, { crab: foe, picks: null }, [{ name: 'You' }, { cpu: duo.skill }]) });
+    }, (again) => {
+      const box = el('div', { class: 'pair three', role: 'radiogroup', 'aria-label': 'Difficulty' });
+      radios(box, [0.35, 0.6, 0.92], duo.skill, (b, v) => b.append({ 0.35: 'Easy', 0.6: 'Fair', 0.92: 'Sharp' }[v]), (v) => { duo.skill = v; again(); });
+      return [el('h3', {}, 'How good is it?'), box, ...covePicker(again)];
+    })),
+    el('div', { class: 'pair' }, el('span'), button('Close', () => close('sheet'))));
+}
+
+let room = null; // the open connection, while still in the menu
+function leaveRoom() { room?.close(); room = null; }
+function online(problem) {
+  leaveRoom();
+  const input = el('input', { id: 'code', 'aria-label': 'Room code', placeholder: 'CODE', maxlength: 8, autocapitalize: 'characters', autocomplete: 'off', spellcheck: 'false' });
+  const join = () => { const code = cleanCode(input.value); if (code.length === 5) wait(code); else input.focus(); };
+  input.onkeydown = (e) => { if (e.key === 'Enter') join(); };
+  show('sheet', el('h2', {}, 'Play a friend online'),
+    problem && el('p', { class: 'problem', role: 'alert' }, problem),
+    el('button', { class: 'big', onclick: () => { play('tap'); wait(null); } }, el('b', {}, 'Create a room'), el('small', {}, 'You get a code to send to your friend')),
+    el('h3', {}, 'Have a code?'), el('div', { class: 'join' }, input, button('Join', join, 'hot')),
+    el('div', { class: 'pair' }, button('Back', battle), el('span')));
+}
+function wait(code) {
+  const status = (...kids) => show('sheet', el('h2', {}, code ? 'Joining' : 'Your room'), ...kids, el('div', { class: 'pair' }, button('Cancel', () => online()), el('span')));
+  status(el('p', { role: 'status' }, 'Connecting…'));
+  let playing = false;
+  const mine = { crab: duo.a.crab, picks: [...duo.a.picks] }, net = room = connect(code, {
+    code: (c) => status(el('p', {}, 'Tell your friend to choose Battle, Play a friend online, and enter:'), el('p', { class: 'code' }, c),
+      navigator.share && button('Share the code', () => navigator.share({ text: `Fight me in High Tide Grudge. Room code: ${c}` }).catch(() => {})),
+      el('p', { class: 'note', role: 'status' }, 'Waiting for them to join. Keep this open.')),
+    open: () => net.send({ t: 'hello', ...mine }),
+    lost: (why) => { if (playing) api.netLost(why); else { room = null; online(why); } },
+    message: (m) => {
+      if (playing) return api.netMessage(m);
+      if (m.t !== 'hello' || !CREW[m.crab] || !Array.isArray(m.picks)) return;
+      const theirs = { crab: m.crab, picks: m.picks.filter((k) => HAND_ITEMS.includes(k)).slice(0, PICKS) };
+      playing = true; room = null; close('sheet');
+      api.startOnline({ net, host: !code, mine, theirs, cove: duo.cove });
+    },
+  });
 }
 
 export function init(callbacks) {
@@ -284,10 +418,10 @@ export function init(callbacks) {
   $('chipPearls').onclick = $('tabShop').onclick = () => shop();
   $('tabLeague').onclick = league;
   $('tabDaily').onclick = daily;
-  $('tabShell').onclick = shell;
-  $('tabDuo').onclick = setup;
-  $('setupBack').onclick = () => $('setup').close();
-  $('setupGo').onclick = () => { $('setup').close(); api.startVersus(duo.cove, duo.shell); };
+  $('tabCrew').onclick = crewSheet;
+  $('tabDuo').onclick = battle;
+  $('sheet').addEventListener('close', leaveRoom);
+  $('scene').addEventListener('cancel', (e) => e.preventDefault());
   $('how').onclick = () => $('help').showModal();
   $('helpClose').onclick = () => $('help').close();
   for (const id of ['result', 'fail']) $(id).addEventListener('cancel', (e) => e.preventDefault());

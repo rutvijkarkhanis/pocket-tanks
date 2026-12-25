@@ -1,7 +1,7 @@
 import { clamp, lerp, rng, smooth } from './util.js';
 import { W, H } from './terrain.js';
 
-import { drawCrab, drawGull, drawItem, drawBlock, CRAB_COLORS } from './art.js';
+import { drawCrab, drawGull, drawItem, drawBlock, paint } from './art.js';
 
 const TAU = Math.PI * 2;
 const SCENES = {
@@ -22,9 +22,9 @@ export class Renderer {
   }
 
   /** frame: the stretch of the cove [x0, x1] the camera should fit on screen. */
-  reset(cove, seed, frame = [-30, W + 30]) {
+  reset(cove, seed, frame = [200, W - 200]) {
     this.scene = SCENES[cove];
-    this.frame = frame;
+    this.frame = [...frame];
     this.t = 0; this.shake = 0; this.flash = 0;
     this.bits = []; this.texts = []; this.rings = []; this.gulls = []; this.zaps = [];
     this.trails = new Map(); this.ghosts = [[], []];
@@ -45,7 +45,7 @@ export class Renderer {
     }
     this.d = d; this.w = w; this.h = h; this.panel = panel;
     const room = Math.max(160, h - panel), span = this.frame[1] - this.frame[0];
-    this.scale = Math.min(Math.max(w / span, 0.34), room / 560);
+    this.scale = Math.min(Math.max(w / span, 0.3), room / 560);
     this.viewW = w / this.scale;
     this.base = room - (h > w ? Math.min(room * 0.24, 280 * this.scale) : 0); // on a tall screen, lift the ground into view
   }
@@ -90,6 +90,9 @@ export class Renderer {
       if (e.goal) { this.say(e.x, e.y - 34, 'Evicted!', '#ffe04a', 26); this.shake = Math.max(this.shake, 5); }
     } else if (e.type === 'combo') { this.say(this.cam, 430, `Combo ×${e.n}! +1 throw`, '#ffe04a', 38); }
     else if (e.type === 'quake') this.shake = 16;
+    else if (e.type === 'geyser') { this.shake = Math.max(this.shake, 8); this.spray(60, e.x, e.y, { v: 640, r: 5, color: s.foam, spread: 0.35, w: 60, life: 1.1 }); }
+    else if (e.type === 'counter') this.say(this.cam, 400, 'Incoming!', '#ffb3a6', 32);
+    else if (e.type === 'emote') { const b = game.world.crabs[e.who]; this.say(b.x, b.y - 96, e.text, '#ffffff', 26); }
     else if (e.type === 'thud') this.spray(6, e.x, e.y, { v: 120, r: 3, color: s.sand[0] });
     else if (e.type === 'drill') this.spray(20, e.x, e.y, { v: 260, r: 3.5, color: s.sand[0], w: 14 });
     else if (e.type === 'split') this.spray(12, e.x, e.y, { v: 130, r: 3, color: '#ff8a2a', spread: 6.3, g: 200 });
@@ -100,6 +103,10 @@ export class Renderer {
   }
 
   tick(dt, game) {
+    if (!game.level) { // battles: keep both crabs in the picture as they walk
+      const xs = game.world.crabs.map((b) => b.x);
+      this.frame[0] = Math.min(this.frame[0], Math.min(...xs) - 90); this.frame[1] = Math.max(this.frame[1], Math.max(...xs) + 90);
+    }
     this.t += dt;
     this.shake *= Math.exp(-7 * dt);
     this.flash = Math.max(0, this.flash - dt);
@@ -189,6 +196,7 @@ export class Renderer {
       c.save(); c.translate(o.x + p * 285 * o.dir, o.y + p * p * -60); drawGull(c, t, o.dir); c.restore();
     }
     this.sea(w, L, R);
+    this.menace(game);
     this.effects(w);
 
     if (ui.attract) return;
@@ -204,7 +212,7 @@ export class Renderer {
       const x = this.sx(foe.x), y = clamp(this.sy(foe.y - 20), 110, this.base - 30);
       if (x < -10 || x > this.w + 10) {
         const dir = x < 0 ? -1 : 1, px = dir < 0 ? 30 : this.w - 30;
-        c.fillStyle = CRAB_COLORS[1 - game.active].body; c.beginPath(); c.arc(px, y, 17, 0, TAU); c.fill();
+        c.fillStyle = paint(foe.color).body; c.beginPath(); c.arc(px, y, 17, 0, TAU); c.fill();
         c.fillStyle = '#fff'; c.beginPath(); c.moveTo(px + dir * 9, y); c.lineTo(px - dir * 5, y - 8); c.lineTo(px - dir * 5, y + 8); c.fill();
       }
     }
@@ -254,17 +262,17 @@ export class Renderer {
     const { c, scene: s } = this, { sand, rock } = w.terrain;
     L = Math.min(L, 0); R = Math.max(R, W);
     c.save();
-    this.profile(sand, 0, L, R, 1300); c.clip();
+    this.profile(sand, 0, L, R, 3000); c.clip();
     let g = c.createLinearGradient(0, 480, 0, 900); g.addColorStop(0, s.sand[0]); g.addColorStop(1, s.sand[1]);
-    c.fillStyle = g; c.fillRect(L, 0, R - L, 1300);
+    c.fillStyle = g; c.fillRect(L, 0, R - L, 3000);
     c.lineJoin = 'round';
     for (const [o, a, lw] of [[30, 0.16, 5], [62, 0.13, 8]]) { c.globalAlpha = a; c.strokeStyle = s.sand[1]; c.lineWidth = lw; this.profile(sand, o, L, R); c.stroke(); }
     c.globalAlpha = 0.45; c.fillStyle = s.wet; // damp line, a little above the water
-    c.beginPath(); c.moveTo(L, 1300); c.lineTo(L, w.water - 12);
+    c.beginPath(); c.moveTo(L, 3000); c.lineTo(L, w.water - 12);
     for (let x = L; x <= R; x += 40) c.lineTo(x, w.water - 12 + Math.sin(x / 70) * 4);
-    c.lineTo(R, 1300); c.fill(); c.globalAlpha = 1;
+    c.lineTo(R, 3000); c.fill(); c.globalAlpha = 1;
     g = c.createLinearGradient(0, 480, 0, 900); g.addColorStop(0, s.rock[0]); g.addColorStop(1, s.rock[1]);
-    c.fillStyle = g; this.profile(rock, 0, L, R, 1300); c.fill();
+    c.fillStyle = g; this.profile(rock, 0, L, R, 3000); c.fill();
     c.globalAlpha = 0.35; c.strokeStyle = s.sand[0]; c.lineWidth = 3; this.profile(rock, 5, L, R); c.stroke();
     c.globalAlpha = 0.6; c.strokeStyle = '#fff'; c.lineWidth = 7; this.profile(sand, 0, L, R); c.stroke();
     c.restore();
@@ -299,7 +307,7 @@ export class Renderer {
     else c.rotate(Math.atan(game.world.terrain.slope(b.x)) * 0.6);
     c.scale(k, k);
     drawCrab(c, {
-      shell: b.shell, color: i, angle: b.angle, health: b.hp / b.max, t: this.t + i * 1.7, ko: b.hp <= 0,
+      shell: b.shell, hat: b.hat, color: b.color, angle: b.angle, health: b.hp / b.max, t: this.t + i * 1.7, ko: b.hp <= 0,
       walk: Math.abs((this.lastX?.[i] ?? b.x) - b.x) > 0.05 && !b.air, look: q ? [q.x - b.x, q.y - b.y + 40] : [foe.x - b.x, foe.y - b.y],
       held: active ? game.hands[i][game.picked[i]] : null, throwing: this.throwing[i],
     });
@@ -309,6 +317,21 @@ export class Renderer {
     if (active && !ui.attract) {
       const y = b.y - 92 * k + Math.sin(this.t * 4) * 4;
       c.fillStyle = '#fff'; c.beginPath(); c.moveTo(b.x - 11, y - 10); c.lineTo(b.x + 11, y - 10); c.lineTo(b.x, y + 5); c.fill();
+    }
+  }
+
+  /** Where squatters are about to throw, and who is about to. */
+  menace(game) {
+    const { c, t } = this;
+    for (const { from, x } of game.threats) {
+      if (!game.world.blocks.includes(from)) continue;
+      const y = game.world.terrain.at(x), r = 40 + Math.sin(t * 6) * 4;
+      c.strokeStyle = '#10343d'; c.lineWidth = 8; c.beginPath(); c.ellipse(x, y, r, r * 0.3, 0, 0, TAU); c.stroke();
+      c.strokeStyle = '#ff5a45'; c.lineWidth = 4; c.stroke();
+      c.fillStyle = '#ff5a45'; c.beginPath(); c.moveTo(x - 9, y - 26); c.lineTo(x + 9, y - 26); c.lineTo(x, y - 8); c.fill();
+      const by = from.y - from.h / 2 - 34 + Math.sin(t * 6) * 3; // the thrower, marked with a !
+      c.fillStyle = '#ff5a45'; c.strokeStyle = '#fff'; c.lineWidth = 3; c.beginPath(); c.arc(from.x, by, 12, 0, TAU); c.fill(); c.stroke();
+      c.fillStyle = '#fff'; c.fillRect(from.x - 1.8, by - 7, 3.6, 8); c.fillRect(from.x - 1.8, by + 3, 3.6, 3.6);
     }
   }
 

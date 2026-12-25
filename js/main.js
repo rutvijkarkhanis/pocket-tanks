@@ -1,11 +1,13 @@
 import { Game, LOW, HIGH } from './game.js';
 import { Renderer } from './render.js';
-import { ITEMS, SHELLS, BOOSTS } from './items.js';
-import { DT } from './world.js';
-import { drawItem, drawBoost, CRAB_COLORS } from './art.js';
+import { ITEMS, BOOSTS } from './items.js';
+import { CREW } from './characters.js';
+import { DT, REACH } from './world.js';
+import { drawItem, drawBoost, paint } from './art.js';
 import { play, setMuted, wake } from './audio.js';
 import { clamp } from './util.js';
 import { LEVELS, WORLDS, levelPlayers } from './levels.js';
+import { COVES } from './terrain.js';
 import * as meta from './meta.js';
 import * as screens from './screens.js';
 
@@ -18,17 +20,21 @@ const view = new Renderer($('view'));
 const ui = { aim: false, preview: [], attract: true, spy: false };
 let game, match = null;            // match: how the current game was set up, null on the map
 let dragging = null, walking = 0, ended = false, shown = '', hurry = false;
+const EMOTES = ['Nice throw!', 'Missed me!', 'Ouch!', 'Good game!'];
+const AIM_TIME = 45;               // seconds to throw in an online battle
 
 function begin(setup) {
-  const seed = setup.level ? setup.level.seed : (Math.random() * 1e9) | 0;
+  const seed = setup.level ? setup.level.seed : setup.seed ?? (Math.random() * 1e9) | 0;
   game = new Game({ cove: setup.cove, players: setup.players, level: setup.level || null, seed });
   view.reset(setup.cove, seed, setup.level?.frame);
   dragging = null; hurry = false; walking = 0; ended = false; shown = '';
 }
 function toMap() { // two CPU crabs keep the map screen alive, in the world you have reached
+  match?.net?.close();
+  if (match?.online) room = null;
   match = null; ui.attract = true;
-  const shells = Object.keys(SHELLS), cove = WORLDS[LEVELS[save.level - 1].world].cove;
-  begin({ cove, players: [0, 1].map((i) => ({ name: '', shell: i ? shells[Math.floor(Math.random() * 4)] : save.shell, hp: 100, cpu: 0.7 })) });
+  const others = Object.keys(CREW).filter((id) => id !== save.crab), cove = WORLDS[LEVELS[save.level - 1].world].cove;
+  begin({ cove, players: screens.pair({ crab: save.crab, picks: null }, { crab: others[(Math.random() * others.length) | 0], picks: null }, [{ cpu: 0.7 }, { cpu: 0.7 }]) });
   $('top').hidden = $('controls').hidden = $('quit').hidden = true;
   $('menu').hidden = false;
   document.body.classList.add('menu');
@@ -42,29 +48,35 @@ function startMatch(setup) {
   document.body.classList.remove('menu');
   $('top').hidden = $('controls').hidden = $('quit').hidden = false;
   $('boosts').hidden = $('throws').hidden = !setup.level;
+  $('emotes').hidden = !setup.online;
+  setup.players.forEach((p, i) => document.documentElement.style.setProperty(`--p${i}`, paint(p.color ?? i).body));
+  if (setup.players.length < 2) document.documentElement.style.setProperty('--p1', paint(1).body);
 }
 function startLevel(n) {
   if (meta.hearts().n < 1) return screens.noHearts();
   const L = LEVELS[n - 1];
-  startMatch({ level: L, cove: L.cove, players: levelPlayers(L, save.shell) });
+  startMatch({ level: L, cove: L.cove, players: levelPlayers(L, screens.campaigner(L)) });
   // A win streak starts you with free boosters, which is what makes it hurt to lose.
   if (save.streak >= 1) game.spy = true;
   if (save.streak >= 2) game.amp = true;
   if (save.streak >= 3) game.throwsLeft++;
   meta.track('level_start', { n, streak: save.streak });
 }
-function finish() {
+async function finish() {
   ended = true;
   const L = match.level;
   if (!L) return screens.versusResult(match, game);
   if (game.winner === 0) {
     const stars = game.stars();
-    screens.win({ L, stars, reward: meta.winLevel(L, stars) });
+    const reward = meta.winLevel(L, stars);
+    await screens.epilogue(L.n);
+    screens.win({ L, stars, reward });
   } else screens.fail({ L, game });
 }
 async function quit() {
   if (!match) return;
-  if (match.level && !ended) {
+  if (match.online && !ended && !(await screens.ask('Leave this battle?', 'Your friend wins if you go.', 'Leave', 'Stay'))) return;
+  if (match?.level && !ended) {
     const text = `You’ll lose a heart${save.streak ? ` and your ${save.streak}-win streak` : ''}.`;
     if (!(await screens.ask('Leave this level?', text, 'Leave', 'Stay'))) return;
     meta.loseLevel(match.level, 'quit');
@@ -73,15 +85,92 @@ async function quit() {
 }
 screens.init({
   startLevel, toMap,
-  startVersus: (cove, shell) => startMatch({ cove, players: [{ name: 'Red', shell: save.shell, hp: 100, cpu: null }, { name: 'Blue', shell, hp: 100, cpu: null }] }),
-  rematch: () => startMatch(match),
+  startVersus: (setup) => startMatch(setup),
+  startOnline, netMessage, netLost,
+  rematch: () => {
+    if (!match.online) return startMatch(match);
+    match.again = true; match.net.send({ t: 'again' });
+    $('rematchNote').textContent = 'Asked for a rematch. Waiting for the other player…';
+    rematchOnline();
+  },
   resume: () => { meta.track('carry_on', { n: match.level.n, why: game.reason }); game.resume(); ended = false; shown = ''; },
   giveUp: () => { meta.loseLevel(match.level, game.reason); toMap(); },
-  setShell: (id) => { if (!match) game.world.crabs[0].shell = id; },
+  setCrab: () => { if (!match) toMap(); },
 });
 $('quit').onclick = quit;
 $('mute').onclick = () => { save.muted = !save.muted; meta.store(); showMute(); };
 function showMute() { setMuted(save.muted); $('mute').setAttribute('aria-pressed', !save.muted); }
+
+// ---- online -----------------------------------------------------------------------
+// Player 0 is whoever made the room; their phone picks the seed. Throws travel as angle, power and
+// weapon and are simulated on both phones, then the thrower sends the exact result (Game.snapshot)
+// so that small differences between phones never add up.
+let inbox = [], sent = '', room = null; // room: who is in it, kept across rematches
+function startOnline({ net, host, mine, theirs, cove }) {
+  inbox = [];
+  room = { net, me: host ? 0 : 1, mine, theirs, cove };
+  if (host) sendStart(); // the other phone starts when this arrives
+}
+function sendStart() {
+  const seed = (Math.random() * 1e9) | 0;
+  room.net.send({ t: 'start', seed, cove: room.cove });
+  startBattle(seed, room.cove);
+}
+function startBattle(seed, cove) {
+  const { net, me, mine, theirs } = room, own = [mine, { name: 'You' }], other = [theirs, { remote: true }], [a, b] = me ? [other, own] : [own, other];
+  inbox = [];
+  startMatch({ online: true, net, me, cove, seed, players: screens.pair(a[0], b[0], [a[1], b[1]]) });
+}
+function rematchOnline() {
+  if (!match.again || !match.theyWant) return;
+  if (match.me === 0) { $('result').close(); sendStart(); }
+}
+function netMessage(m) {
+  if (m.t === 'start' && room?.me === 1 && COVES[m.cove] && Number.isFinite(m.seed)) { if ($('result').open) $('result').close(); startBattle(m.seed, m.cove); }
+  else if (!match?.online) return;
+  else if (m.t === 'again') { match.theyWant = true; if ($('result').open && !match.again) $('rematchNote').textContent = 'The other player wants a rematch.'; rematchOnline(); }
+  else if (m.t === 'say' && EMOTES[m.n]) game.world.emit('emote', { who: 1 - match.me, text: EMOTES[m.n] });
+  else if (['aim', 'throw', 'state'].includes(m.t) && inbox.length < 500) inbox.push(m);
+}
+async function netLost(why) {
+  room = null;
+  if (!match?.online) return screens.toast(why);
+  if ($('ask').open) $('ask').close('no');
+  if ($('result').open) { $('rematchNote').textContent = why; $('result').querySelector('.hot').disabled = true; return; }
+  ended = true;
+  toMap();
+  screens.toast(why);
+}
+/** Act on what the other phone has sent, in order, once this phone has caught up to it. */
+function receive() {
+  while (inbox.length) {
+    const m = inbox[0], theirs = game.phase === 'aim' && game.players[game.active].remote;
+    if (m.turn > game.turn || (m.turn === game.turn && m.t !== 'state' && !theirs && game.phase === 'tide')) return;
+    inbox.shift();
+    if (m.t === 'state') { if (m.turn === game.turn) game.inbox = m; continue; }
+    if (m.turn !== game.turn || !theirs || ![m.x, m.angle, m.power].every(Number.isFinite)) continue;
+    const c = game.me, slot = game.hands[game.active].indexOf(m.kind);
+    c.x = clamp(m.x, 34, 1566); c.y = game.world.terrain.at(c.x); c.angle = clamp(m.angle, 0, 180); c.power = clamp(m.power, 10, 100);
+    if (slot >= 0) game.picked[game.active] = slot;
+    if (m.t === 'throw' && slot >= 0) game.throwNow();
+  }
+}
+const mine = (t) => ({ t, turn: game.turn, x: game.me.x, angle: game.me.angle, power: game.me.power, kind: game.kind });
+let aimSent = 0;
+/** Let the other phone watch you aim and walk, a few times a second. */
+function share(now) {
+  if (game.outbox) { match.net.send({ t: 'state', ...game.outbox }); game.outbox = null; }
+  if (!game.human || now - aimSent < 120) return;
+  const m = mine('aim'), key = JSON.stringify(m);
+  if (key !== sent) { sent = key; aimSent = now; match.net.send(m); }
+  if (game.time > AIM_TIME) fire();
+}
+$('emotes').replaceChildren(...EMOTES.map((text, n) => {
+  const b = document.createElement('button');
+  b.textContent = text;
+  b.onclick = () => { if (!match?.online) return; match.net.send({ t: 'say', n }); game.world.emit('emote', { who: match.me, text }); };
+  return b;
+}));
 
 // ---- in-game panels -------------------------------------------------------------
 function drawTide() {
@@ -92,7 +181,7 @@ function drawTide() {
     const who = (game.active + Math.max(0, turn - game.turn)) % n; // turns alternate
     const a = Math.abs(t.cur), d = Math.sign(t.cur), l = 5 + a * 9;
     const arrow = a ? `<path d="M${19 - d * l} 49h${d * l * 2}m${-d * 5} -4l${d * 5} 4l${-d * 5} 4" fill="none" stroke="#10343d" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>` : '<circle cx="19" cy="49" r="2.5" fill="#10343d"/>';
-    cells.push(`<div><svg viewBox="0 0 38 56"><rect width="38" height="42" fill="#d9ecea"/><path d="M0 ${y}q9.5 -4 19 0t19 0V42H0z" fill="${s.water[1]}"/><circle cx="19" cy="7" r="4" fill="${CRAB_COLORS[who].body}"/>${arrow}</svg>${k ? '+' + k : 'Now'}</div>`);
+    cells.push(`<div><svg viewBox="0 0 38 56"><rect width="38" height="42" fill="#d9ecea"/><path d="M0 ${y}q9.5 -4 19 0t19 0V42H0z" fill="${s.water[1]}"/><circle cx="19" cy="7" r="4" fill="${paint(game.world.crabs[who].color).body}"/>${arrow}</svg>${k ? '+' + k : 'Now'}</div>`);
   }
   $('tide').innerHTML = cells.join('');
   $('tide').setAttribute('aria-label', 'Tide for the next five turns: ' + [0, 1, 2, 3, 4].map((k) => {
@@ -101,10 +190,10 @@ function drawTide() {
   }).join('; '));
 }
 function drawHand() {
-  const i = game.players[game.active].cpu === null ? game.active : 0, hand = game.hands[i];
+  const p = game.players[game.active], i = match.online ? match.me : p.cpu === null ? game.active : 0, hand = game.hands[i];
   radios($('hand'), hand.map((_, n) => n), game.picked[i], (b, n) => {
-    b.append(picture(46, 46, 1.45, (c) => drawItem(c, hand[n])));
-    b.setAttribute('aria-label', ITEMS[hand[n]].name); b.title = ITEMS[hand[n]].tip;
+    b.append(picture(46, 46, 1.45, (c) => drawItem(c, hand[n])), ...(n ? [String(game.ammo[i][hand[n]])] : []));
+    b.setAttribute('aria-label', `${ITEMS[hand[n]].name}${n ? `, ${game.ammo[i][hand[n]]} left` : ''}`); b.title = ITEMS[hand[n]].tip;
   }, (n) => pick(n));
 }
 function drawBoosts() {
@@ -129,7 +218,7 @@ function useBoost(k) {
 /** Refresh the DOM only when something it shows has changed. */
 function sync() {
   const w = game.world, L = match.level, flags = Object.keys(BOOSTS).map((k) => [save.boosts[k], game.has(k)]);
-  const key = [game.turn, game.phase, game.picked, game.hands, w.crabs.map((c) => c.hp), w.left, game.throwsLeft, flags].join('|');
+  const key = [game.turn, game.phase, game.picked, game.hands, w.crabs.map((c) => c.hp), w.left, game.throwsLeft, flags, game.threats.length].join('|');
   if (key !== shown) {
     shown = key;
     drawTide(); drawHand();
@@ -146,9 +235,14 @@ function sync() {
     $('throwsN').textContent = Math.max(0, game.throwsLeft);
     $('throws').classList.toggle('low', game.throwsLeft <= 2);
     $('controls').classList.toggle('wait', !game.human);
-    $('controls').inert = !game.human;
+    $('hand').inert = $('walk').inert = $('boosts').inert = !game.human;
   }
+  if (game.human) $('energy').style.width = Math.max(0, game.me.energy / (REACH * (game.me.perk === 'can' ? 1.6 : 1))) * 100 + '%';
+  const left = match.online && game.human ? Math.ceil(AIM_TIME - game.time) : 99;
+  if (left <= 10 && left !== warned) banner(`Throw in ${left}`);
+  warned = left;
 }
+let warned = 99;
 let bannerTimer;
 function banner(text) {
   $('banner').textContent = text; $('banner').classList.add('show');
@@ -163,7 +257,11 @@ const pick = (n) => {
   game.picked[game.active] = n;
   banner(`${ITEMS[game.kind].name}: ${ITEMS[game.kind].tip}`);
 };
-const fire = () => { if (game.human && !game.me.air) { dragging = null; walking = 0; game.throwNow(); } };
+const fire = () => { if (game.human && !game.me.air) { dragging = null; walking = 0; if (match.online) match.net.send(mine('throw')); game.throwNow(); } };
+for (const [id, d] of [['left', -1], ['right', 1]]) {
+  $(id).onpointerdown = (e) => { walking = d; e.currentTarget.setPointerCapture(e.pointerId); };
+  $(id).onpointerup = $(id).onpointercancel = $(id).onlostpointercapture = () => (walking = 0);
+}
 
 const canvas = $('view');
 canvas.onpointerdown = (e) => {
@@ -197,7 +295,7 @@ addEventListener('keydown', (e) => {
   if (k === 'escape') { e.preventDefault(); return void setTimeout(quit, 50); } // later, or this same key press closes the question
   if (k.startsWith('arrow')) { if (tag === 'INPUT') return; held.add(k); e.preventDefault(); }
   else if (k === 'a' || k === 'd') held.add(k);
-  else if (k >= '1' && k <= '4') pick(k - 1);
+  else if (k >= '1' && k <= '5') pick(k - 1);
   else if ((k === ' ' || k === 'enter') && tag !== 'BUTTON') { e.preventDefault(); if (!e.repeat) fire(); }
 });
 addEventListener('keyup', (e) => { fine = e.shiftKey; held.delete(e.key.toLowerCase()); });
@@ -221,7 +319,7 @@ function preview() {
   const w = game.world.clone(), pts = [], kind = game.kind, all = game.spy && game.active === 0;
   if (ITEMS[kind].self) return pts;
   w.throwItem(game.active, kind, game.me.angle, game.me.power);
-  for (let i = 0; i < (all ? 700 : 54) && w.shots.length && (all || (w.shots.length === 1 && w.shots[0].kind === kind)); i++) {
+  for (let i = 0; i < (all ? 700 : game.me.perk === 'sight' ? 108 : 54) && w.shots.length && (all || (w.shots.length === 1 && w.shots[0].kind === kind)); i++) {
     pts.push(w.shots[0].x, w.shots[0].y); w.step(DT);
   }
   return pts;
@@ -235,7 +333,8 @@ function frame(now) {
   const speed = !match || game.phase === 'aim' ? 1 : hurry ? 3 : 1.3;
   owed = Math.min(owed + ((now - last) / 1000) * speed, 0.1);
   last = now;
-  const paused = match && document.querySelector('dialog[open]');
+  const paused = match && !match.online && document.querySelector('dialog[open]');
+  if (match?.online && game.net) receive();
   view.resize(match ? $('controls').offsetHeight : 0);
   while (owed >= DT) {
     owed -= DT;
@@ -249,11 +348,12 @@ function frame(now) {
       play(e.type === 'over' && match.level && game.winner !== 0 ? 'lose' : e.type, e);
       if (e.type === 'turn') {
         const p = match.players[e.who];
-        banner(e.bonus ? 'Second wind: throw again' : p.cpu !== null ? `${p.name} is up to something…` : p.name === 'You' ? 'Your turn' : `${p.name}’s turn`);
+        banner(e.bonus ? 'Second wind: throw again' : p.cpu !== null || p.remote ? `${p.name} is up to something…` : p.name === 'You' ? (game.threats.length ? 'Your turn. Mind the red ring!' : 'Your turn') : `${p.name}’s turn`);
       }
     }
     view.tick(DT, game);
   }
+  if (match?.online && game.net) share(now);
   ui.aim = !ui.attract && game.human;
   ui.spy = ui.aim && game.spy && game.active === 0;
   ui.preview = ui.aim ? preview() : [];

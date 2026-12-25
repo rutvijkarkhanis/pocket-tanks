@@ -7,11 +7,13 @@ import { plan } from './ai.js';
 export const LOW = 760, HIGH = 560; // widest tide range, in world units
 const STORM_ROUND = 12;
 const TIDE_TIME = 0.6;        // seconds the water takes to move between turns
+export const PICKS = 3;        // weapons you choose before a match
 const COMBO = 4;              // break this many things with one throw to win the throw back
 
 /**
  * Turns, hands and tides. Phases: aim, flight, settle, tide, over.
- * players: [{ name, shell, hp, cpu }] where cpu is a skill 0..1, or null for a person.
+ * players: [{ name, shell, perk, sig, picks, hp, cpu, remote }] where cpu is a skill 0..1, or null for a
+ *        person; remote marks a person on another phone, whose throws arrive through main.js.
  * level: a campaign level from levels.js. Player 0 then has a throw limit and a goal;
  *        without one it is a plain duel to the last shell.
  */
@@ -30,9 +32,9 @@ export class Game {
       terrain.settle();
     }
     const crabs = players.map((p, i) => {
-      const x = level ? level.spawn[i] : (i ? 1370 : 230) + (this.random() - 0.5) * 110;
+      const x = level ? level.spawn[i] : (i ? 1260 : 340) + (this.random() - 0.5) * 110;
       return {
-        x, y: terrain.at(x), vx: 0, vy: 0, air: false, hp: p.hp, max: p.hp, shell: p.shell, energy: 0, angle: i ? 130 : 50, power: 60,
+        x, y: terrain.at(x), vx: 0, vy: 0, air: false, hp: p.hp, max: p.hp, shell: p.shell, perk: p.perk || p.shell, hat: p.hat, color: p.color ?? i, sting: 0, energy: 0, angle: i ? 130 : 50, power: 60,
         size: p.size || 1, atk: p.atk ?? 1, armor: p.armor ?? 1, regen: p.regen || 0,
       };
     });
@@ -46,11 +48,14 @@ export class Game {
     this.throwsLeft = level ? level.throws : Infinity;
     this.continued = 0;
     this.spy = this.amp = this.again = this.bonus = this.free = false; // boosters in play
-    this.pools = players.map((p, i) => (level ? (i ? level.foePool : level.pool) : HAND_ITEMS).filter((k) => p.cpu === null || k !== 'castle'));
+    this.net = players.some((p) => p.remote);
+    this.synced = true;       // online: both phones agree on how the last throw ended
+    this.threats = [];        // raids: where squatters will throw after this turn, [{ from, x }]
+    this.countering = false;
     this.swing = this.random() * 6.28;
     this.tides = [];
-    this.hands = players.map((p, i) => this.deal(i));
-    if (level?.unlock && !this.hands[0].includes(level.unlock)) this.hands[0][1] = level.unlock; // a new find is always in your first hand
+    this.hands = players.map((p, i) => this.arm(p, i));
+    this.ammo = this.hands.map((h) => Object.fromEntries(h.map((k) => [k, ITEMS[k].ammo ?? Infinity])));
     this.picked = players.map(() => 0);
     this.stats = players.map(() => ({ dealt: 0, best: 0, skips: 0 }));
     this.turn = -1;
@@ -75,32 +80,23 @@ export class Game {
     return this.tides[n];
   }
 
-  deal(i) {
-    const hand = ['pebble'];
-    while (hand.length < 4) {
-      const k = this.wash(i, hand);
-      if (!k) break;
-      hand.push(k);
+  /** What a player carries: endless pebbles, their signature weapon, and three more. */
+  arm(p, i) {
+    const L = this.level, pool = (L ? L.pool : HAND_ITEMS).filter((k) => k !== p.sig && (p.cpu === null || k !== 'castle'));
+    const picks = [];
+    if (!i && L?.unlock && L.unlock !== p.sig) picks.push(L.unlock); // a new find is always in your hand
+    for (const k of p.picks || []) if (HAND_ITEMS.includes(k) && k !== p.sig && !picks.includes(k) && picks.length < PICKS) picks.push(k);
+    if (!p.picks) while (picks.length < PICKS && pool.some((k) => !picks.includes(k))) {
+      const rest = pool.filter((k) => !picks.includes(k));
+      picks.push(rest[(this.random() * rest.length) | 0]);
     }
-    return hand;
-  }
-
-  /**
-   * Pick what the tide washes up next: weighted, never a duplicate of what is held,
-   * and not the find just thrown (`was`) unless the pool has nothing else.
-   */
-  wash(i, held, was) {
-    const ok = this.pools[i].filter((k) => !held.includes(k) || k === was);
-    const pool = ok.length > 1 ? ok.filter((k) => k !== was) : ok;
-    if (!pool.length) return null;
-    let n = this.random() * pool.reduce((s, k) => s + ITEMS[k].weight, 0);
-    return pool.find((k) => (n -= ITEMS[k].weight) < 0) ?? pool[0];
+    return ['pebble', ...(p.sig ? [p.sig] : []), ...picks];
   }
 
   get me() { return this.world.crabs[this.active]; }
   get kind() { return this.hands[this.active][this.picked[this.active]]; }
   get round() { return Math.floor(Math.max(0, this.turn) / 2) + 1; }
-  get human() { return this.phase === 'aim' && this.players[this.active].cpu === null; }
+  get human() { const p = this.players[this.active]; return this.phase === 'aim' && p.cpu === null && !p.remote; }
 
   beginTurn() {
     const crabs = this.world.crabs;
@@ -109,11 +105,16 @@ export class Game {
     if (!this.level || crabs[next].hp > 0) this.active = next; // a beaten guard sits out
     this.world.current = this.tide(this.turn).cur;
     const c = this.me;
-    c.energy = REACH * (c.shell === 'can' ? 1.6 : 1);
-    const mend = Math.min((c.shell === 'cup' ? 3 : 0) + c.regen, c.max - c.hp);
+    c.energy = REACH * (c.perk === 'can' ? 1.6 : 1);
+    const mend = Math.min((c.perk === 'cup' ? 3 : 0) + c.regen, c.max - c.hp);
     if (mend > 0) {
       c.hp += mend;
       this.world.emit('heal', { who: this.active, n: mend, x: c.x, y: c.y });
+    }
+    if (c.sting > 0) {
+      c.sting--;
+      this.world.hurt(this.active, 8);
+      if (this.checkOver()) return;
     }
     if (!this.level && this.round >= STORM_ROUND) {
       this.world.hurt(this.active, 6);
@@ -122,7 +123,23 @@ export class Game {
     this.phase = 'aim';
     this.time = 0;
     this.plan = null;
+    this.wander = null;
+    if (this.level?.counter) this.menace();
     this.world.emit('turn', { who: this.active, storm: !this.level && this.round === STORM_ROUND });
+  }
+
+  /**
+   * Squatters pick where they will throw once you have had your turn. The spots are shown,
+   * so you can walk clear, or knock out the thrower and stop the throw altogether.
+   */
+  menace() {
+    const { n, dmg } = this.level.counter, crabs = this.world.blocks.filter((b) => b.goal), x = this.world.crabs[0].x;
+    const side = this.random() < 0.5 ? -1 : 1;
+    this.threats = [];
+    while (this.threats.length < n && crabs.length) {
+      const from = crabs.splice((this.random() * crabs.length) | 0, 1)[0];
+      this.threats.push({ from, x: clamp(x + [0, side * 95, -side * 170][this.threats.length], 40, 1560), dmg });
+    }
   }
 
   /** Is this booster switched on right now? */
@@ -149,11 +166,8 @@ export class Game {
       this.amp = this.spy = false;
       if (this.bonus) this.bonus = false; else this.throwsLeft--;
     }
-    if (slot > 0) {
-      const k = this.wash(i, hand, kind);
-      if (k) hand[slot] = k; else hand.splice(slot, 1);
-      this.picked[i] = 0;
-    }
+    if (--this.ammo[i][kind] <= 0) { hand.splice(slot, 1); this.picked[i] = 0; }
+    this.synced = !this.net;
     this.phase = 'flight';
     this.time = 0;
   }
@@ -206,6 +220,17 @@ export class Game {
     w.step(dt);
     if (this.phase === 'flight' && !w.busy) { this.phase = 'settle'; this.time = 0; }
     else if (this.phase === 'settle' && this.time > 0.35 && (w.still || this.time > 4)) {
+      if (!this.synced) { // whoever threw has the last word on how it ended
+        if (!this.players[this.active].remote) this.outbox = this.snapshot();
+        else if (this.inbox?.turn === this.turn) { this.restore(this.inbox); this.inbox = null; }
+        else return;
+        this.synced = true;
+      }
+      if (this.countering) { // the squatters have had their say
+        this.countering = false;
+        if (this.checkOver()) return;
+        return this.ebb();
+      }
       const s = this.stats[this.active], n = w.dealt[1 - this.active] || 0;
       s.dealt += n;
       s.best = Math.max(s.best, n);
@@ -221,19 +246,57 @@ export class Game {
         w.emit('turn', { who: 0, bonus: true });
         return;
       }
-      this.phase = 'tide';
-      this.time = 0;
-      this.fromWater = w.water;
-      w.emit('tide', { up: this.tide(this.turn + 1).y < w.water });
+      const live = this.threats.filter((t) => w.blocks.includes(t.from));
+      this.threats = [];
+      if (live.length) {
+        w.tally();
+        for (const t of live) w.snipe(t.from, t.x, t.dmg);
+        w.emit('counter', { n: live.length });
+        this.countering = true;
+        this.phase = 'flight'; this.time = 0;
+        return;
+      }
+      this.ebb();
     } else if (this.phase === 'tide') {
       w.water = lerp(this.fromWater, this.tide(this.turn + 1).y, smooth(this.time / TIDE_TIME));
       if (this.time >= TIDE_TIME) this.beginTurn();
     }
   }
 
+  /** The turn is done: let the water move. */
+  ebb() {
+    this.phase = 'tide';
+    this.time = 0;
+    this.fromWater = this.world.water;
+    this.world.emit('tide', { up: this.tide(this.turn + 1).y < this.world.water });
+  }
+
+  /** What the other phone needs to end up with the same beach. */
+  snapshot() {
+    const w = this.world;
+    return { turn: this.turn, sand: Array.from(w.terrain.sand, (y) => Math.round(y * 10)), crabs: w.crabs.map((c) => [c.x, c.y, c.hp, c.sting]), dealt: [...w.dealt] };
+  }
+  restore(s) {
+    const w = this.world, ok = (a, n) => Array.isArray(a) && a.length === n && a.every(Number.isFinite);
+    if (!ok(s.sand, w.terrain.sand.length) || !ok(s.dealt, 2) || s.crabs?.length !== 2 || !s.crabs.every((c) => ok(c, 4))) return;
+    s.sand.forEach((y, i) => (w.terrain.sand[i] = Math.min(y / 10, w.terrain.rock[i])));
+    w.terrain.moving = true;
+    w.crabs.forEach((c, i) => { const [x, y, hp, sting] = s.crabs[i]; Object.assign(c, { x: clamp(x, 34, 1566), y, hp: clamp(hp, 0, c.max), sting, vx: 0, vy: 0, air: false }); });
+    w.dealt = s.dealt;
+  }
+
   stepCpu(dt) {
     const i = this.active, c = this.me, p0 = this.players[i];
     if (this.time < 0.3 || c.air) return;
+    if (this.wander === null) { // rivals keep moving; a crab in a squatter's sights steps out of them
+      const near = this.threats.find((t) => Math.abs(t.x - c.x) < 78), other = this.threats.find((t) => t !== near);
+      this.wander = near ? Math.sign(c.x - near.x || (other ? near.x - other.x : 1)) * 85 : i && this.random() < 0.7 ? (this.random() < 0.5 ? -1 : 1) * (45 + this.random() * 70) : 0;
+    }
+    if (this.wander) {
+      const d = this.world.scuttle(i, Math.sign(this.wander), dt);
+      this.wander = d && Math.abs(this.wander) > d ? this.wander - Math.sign(this.wander) * d : 0;
+      return;
+    }
     if (!this.plan) {
       const skill = p0.cpu + (p0.rage && c.hp < c.max / 2 ? 0.15 : 0);
       this.plan = plan(this.world, i, this.hands[i], skill, this.random, i === 0 && this.goal === 'raid');

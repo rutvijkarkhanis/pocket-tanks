@@ -2,36 +2,33 @@
 //   r, dmg, knock   blast radius, damage at the centre, push
 //   skips, bonus    how often it can skip off water, and damage gained per skip
 //   hit             what happens on impact (see World.impact)
-//   weight          how often the tide washes it up
+//   ammo            how many you carry into a match. Only things with ammo can be picked
 //   vs              damage multiplier against a block material
 export const ITEMS = {
   pebble:   { name: 'Pebble', tip: 'Never runs out. Skips off water.', r: 48, dmg: 22, knock: 130, skips: 3, bonus: 5, hit: 'blast' },
-  skimmer:  { name: 'Skimmer', tip: 'Flat stone. Up to 7 skips, +8 damage each.', vs: { glass: 2 }, r: 46, dmg: 14, knock: 150, skips: 7, bonus: 8, hit: 'blast', weight: 4 },
-  coconut:  { name: 'Coconut', tip: 'Big burst that cracks stone. Floats and drifts on water.', vs: { stone: 2 }, r: 92, dmg: 38, knock: 260, hit: 'blast', float: true, size: 11, weight: 3 },
-  urchin:   { name: 'Urchin', tip: 'Bounces and rolls downhill before it pops.', r: 70, dmg: 34, knock: 190, hit: 'bounce', fuse: 3, weight: 3 },
-  starfish: { name: 'Starfish', tip: 'Splits into five arms at the top of its arc.', r: 40, dmg: 16, knock: 120, hit: 'blast', split: true, weight: 3 },
-  gull:     { name: 'Gull bait', tip: 'Calls a gull to drop four eggs from above. Eggs smash glass.', r: 0, dmg: 0, knock: 0, hit: 'gull', weight: 3 },
-  puffer:   { name: 'Pufferfish', tip: 'Little damage, enormous shove. Topples whole forts.', r: 135, dmg: 13, knock: 620, hit: 'blast', soft: true, size: 10, weight: 2 },
-  eel:      { name: 'Shock eel', tip: 'Zaps every crab standing in the water nearby. Yes, you too.', r: 40, dmg: 12, knock: 60, hit: 'eel', weight: 3 },
-  whelk:    { name: 'Drill whelk', tip: 'Bores through sand and chews up wood.', vs: { wood: 3 }, r: 62, dmg: 32, knock: 170, hit: 'drill', weight: 3 },
-  clam:     { name: 'Clam', tip: 'Snaps open where it lands and spits pearls.', r: 40, dmg: 12, knock: 100, hit: 'clam', weight: 3 },
-  fish:     { name: 'Flying fish', tip: 'Hits the water and swims on to the next crab.', r: 56, dmg: 34, knock: 200, hit: 'blast', swim: true, dry: 0.45, weight: 3 },
-  castle:   { name: 'Sandcastle', tip: 'Raises a wall of sand where it lands.', r: 78, dmg: 0, knock: 0, hit: 'castle', weight: 2 },
-  limpet:   { name: 'Limpets', tip: 'Patch your own shell for 22.', self: true, heal: 22, weight: 2 },
-  // Spawned by the items above, never held.
+  skimmer:  { name: 'Skimmer', tip: 'Flat stone. Up to 7 skips, +8 damage each.', vs: { glass: 2 }, r: 46, dmg: 14, knock: 150, skips: 7, bonus: 8, hit: 'blast', ammo: 3 },
+  coconut:  { name: 'Coconut', tip: 'Big burst that cracks stone. Floats and drifts on water.', vs: { stone: 2 }, r: 92, dmg: 38, knock: 260, hit: 'blast', float: true, size: 11, ammo: 1 },
+  urchin:   { name: 'Urchin', tip: 'Bounces and rolls downhill before it pops.', r: 70, dmg: 34, knock: 190, hit: 'bounce', fuse: 3, ammo: 2 },
+  starfish: { name: 'Starfish', tip: 'Splits into five arms at the top of its arc.', r: 40, dmg: 16, knock: 120, hit: 'blast', split: true, ammo: 2 },
+  gull:     { name: 'Gull bait', tip: 'Calls a gull to drop four eggs from above. Eggs smash glass.', r: 0, dmg: 0, knock: 0, hit: 'gull', ammo: 1 },
+  puffer:   { name: 'Pufferfish', tip: 'Little damage, enormous shove. Topples whole forts.', r: 135, dmg: 13, knock: 620, hit: 'blast', soft: true, size: 10, ammo: 2 },
+  eel:      { name: 'Shock eel', tip: 'Zaps every crab standing in the water nearby. Yes, you too.', r: 40, dmg: 12, knock: 60, hit: 'eel', ammo: 2 },
+  whelk:    { name: 'Drill whelk', tip: 'Bores through sand and chews up wood.', vs: { wood: 3 }, r: 62, dmg: 32, knock: 170, hit: 'drill', ammo: 2 },
+  clam:     { name: 'Clam', tip: 'Snaps open where it lands and spits pearls.', r: 40, dmg: 12, knock: 100, hit: 'clam', ammo: 2 },
+  fish:     { name: 'Flying fish', tip: 'Hits the water and swims on to the next crab.', r: 56, dmg: 34, knock: 200, hit: 'blast', swim: true, dry: 0.45, ammo: 2 },
+  castle:   { name: 'Sandcastle', tip: 'Raises a wall of sand where it lands.', r: 78, dmg: 0, knock: 0, hit: 'castle', ammo: 2 },
+  limpet:   { name: 'Limpets', tip: 'Patch your own shell for 22.', self: true, heal: 22, ammo: 1 },
+  anchor:   { name: 'Anchor', tip: 'Heavy. The farther it falls, the harder it hits. Wrecks stone.', vs: { stone: 2.5, wood: 1.5 }, r: 52, dmg: 20, knock: 150, hit: 'blast', heavy: 1.35, size: 12, ammo: 2 },
+  jelly:    { name: 'Jellyfish', tip: 'Stings for 8 more at the start of each of the next 3 turns.', vs: { crab: 2 }, r: 74, dmg: 12, knock: 60, hit: 'blast', soft: true, sting: 3, size: 10, ammo: 2 },
+  geyser:   { name: 'Geyser', tip: 'Blows everything above it into the air. What goes up lands hard.', r: 70, dmg: 20, knock: 0, hit: 'geyser', ammo: 2 },
+  // Spawned by the items above, or thrown by squatters. Never held.
+  snipe: { r: 46, dmg: 1, knock: 90, hit: 'blast', soft: true, size: 7 },
   arm:   { r: 36, dmg: 13, knock: 100, hit: 'blast', size: 6 },
   egg:   { r: 40, dmg: 13, knock: 90, hit: 'blast', size: 6, vs: { glass: 2 } },
   pearl: { r: 36, dmg: 14, knock: 100, hit: 'blast', size: 5 },
   keg:   { r: 86, dmg: 42, knock: 260, hit: 'blast', size: 6 },
 };
-export const HAND_ITEMS = Object.keys(ITEMS).filter((id) => ITEMS[id].weight);
-
-export const SHELLS = {
-  moon:   { name: 'Moon snail', tip: 'Skips add twice the damage.' },
-  turban: { name: 'Turban', tip: 'Takes 15% less damage.' },
-  can:    { name: 'Tin can', tip: 'Scuttles 60% farther.' },
-  cup:    { name: 'Teacup', tip: 'Mends 3 at the start of every turn.' },
-};
+export const HAND_ITEMS = Object.keys(ITEMS).filter((id) => ITEMS[id].ammo);
 
 // Boosters: bought or won, used by the player during a campaign level.
 export const BOOSTS = {

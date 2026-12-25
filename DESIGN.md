@@ -36,8 +36,22 @@ What the best free-to-play level games do, and how High Tide Grudge uses each id
 
 ## Tuning
 
-`node tools/balance.js <from> <to> [skill] [tries]` plays levels with a bot and prints win rate, throws to spare and stars. A bot at skill 0.6 wins 175 of 200 runs across the campaign; a bot at 0.85 wins level 100 about half the time. Real players will differ, so tune from `track()` data once people are playing: the usual target is that most levels are won on the first or second try and hard levels take three to five.
+`node tools/balance.js <from> <to> [skill] [tries]` plays levels with a bot and prints win rate, throws to spare and stars. A bot at skill 0.75 with random weapons wins 180 of 200 runs; at 0.95 it wins level 100 three times in five. Real players will differ, so tune from `track()` data once people are playing: the usual target is that most levels are won on the first or second try and hard levels take three to five.
 
 ## Lines this design does not cross
 
 Prices are shown before every spend, nothing is charged without a confirmation, there are no fake timers or fake discounts, and the computer rivals in the league are labelled. Loot-box rules, age ratings and refund law differ by country, so check them before launch.
+
+## Story, characters and battles
+
+What we took from other artillery games, and what we did with it:
+
+| Seen in | Here |
+|---|---|
+| Pocket Tanks: a weapon shop before the match, and online play | Pick three of 15 weapons before every match, each with a few throws |
+| ShellShock Live: a loadout and upgrades around one tank | Six crabs, each with a perk and a signature weapon |
+| Worms: humour and personality carry the game, and multiplayer keeps people | A comic story in short, skippable scenes; three kinds of battle; quick chat online |
+
+**Nobody stands still.** From level 3, squatters show a red ring where they will throw after your turn (one at first, two from level 30, three from 70). It gives each turn three questions: where do I stand, who do I hit first, and what do I throw? Levels 5 and 15 of each world are duels.
+
+**Characters are never sold for power.** They join by beating levels 10, 20, 40 and 60, and all six are open in battles so friends start level.

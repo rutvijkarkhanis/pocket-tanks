@@ -1,8 +1,9 @@
 // Everything around the levels: the save file, hearts, pearls, boosters, stars and chests,
 // the daily gift, the weekly league and the shop. Pure logic, no DOM, so it can be tested.
 import { rng } from './util.js';
-import { BOOSTS } from './items.js';
+import { BOOSTS, HAND_ITEMS } from './items.js';
 import { NAMES } from './levels.js';
+import { CREW } from './characters.js';
 
 export const MAX_HEARTS = 5;
 export const REGEN = 25 * 60e3;     // one heart back every 25 minutes
@@ -35,10 +36,13 @@ export function track(name, data = {}) {
   globalThis.onGameEvent?.(name, data);
 }
 
+/** Has this crew member joined yet? They do when you first beat the level they are waiting on. */
+export const joined = (id, s = save) => !CREW[id].after || s.stars[CREW[id].after] > 0;
+
 // ---- save file ----------------------------------------------------------------
 const KEY = 'high-tide-grudge.v1';
 const fresh = () => ({
-  shell: 'moon', muted: false, level: 1, stars: {}, pearls: 150,
+  crab: 'pip', picks: [], battle: [], seen: {}, muted: false, level: 1, stars: {}, pearls: 150,
   boosts: { spy: 2, power: 1, again: 1, quake: 1 },
   hearts: MAX_HEARTS, heartAt: 0, streak: 0, chests: 0,
   daily: { day: 0, last: '' }, league: { week: 0, pts: 0 }, starter: false,
@@ -49,13 +53,17 @@ export const save = fresh();
 export function load(raw) {
   const base = fresh();
   if (typeof raw?.boosts?.bubble === 'number' && raw.boosts.quake === undefined) raw.boosts.quake = raw.boosts.bubble; // Bubble became Tremor
+  if (raw?.shell === 'turban' && raw.crab === undefined) raw.crab = 'marina'; // shells became characters
   for (const k in base) {
     const v = raw?.[k], d = base[k];
+    if (Array.isArray(d)) { if (Array.isArray(v)) base[k] = [...new Set(v)].filter((w) => HAND_ITEMS.includes(w)).slice(0, 3); continue; }
+    if (k === 'seen') { for (const n in v) if (v[n] === 1) d[n] = 1; continue; }
     if (typeof d === 'object') { for (const j in d) if (typeof v?.[j] === typeof d[j]) d[j] = v[j]; if (k === 'stars' && v) for (const n in v) if (v[n] >= 1 && v[n] <= 3) d[n] = v[n]; }
     else if (typeof v === typeof d && (typeof v !== 'number' || Number.isFinite(v))) base[k] = v;
   }
   base.level = Math.min(100, Math.max(1, Math.floor(base.level)));
   base.hearts = Math.min(MAX_HEARTS, Math.max(0, Math.floor(base.hearts)));
+  if (!CREW[base.crab] || !joined(base.crab, base)) base.crab = 'pip';
   Object.assign(save, base);
 }
 export function store() { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* fine without */ } }

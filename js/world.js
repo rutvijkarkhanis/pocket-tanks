@@ -86,6 +86,12 @@ export class World {
     this.spawn(kind, i, c.x + Math.cos(a) * 32 * k, c.y - (24 + Math.sin(a) * 32) * k, Math.cos(a) * v, -Math.sin(a) * v);
   }
 
+  /** A squatter lobs something over its walls, to land at x. It passes through blocks. */
+  snipe(b, x, dmg) {
+    const y = this.terrain.at(x), T = 1 + Math.abs(x - b.x) / 1100, sy = b.y - b.h / 2 - 10;
+    this.shots.push({ kind: 'snipe', owner: -1, dmg, x: b.x, y: sy, vx: (x - b.x) / T, vy: (y - sy - (G * T * T) / 2) / T, age: 0, skips: 0, mode: 'fly', fuse: Infinity, wet: false, dir: Math.sign(x - b.x) });
+  }
+
   spawn(kind, owner, x, y, vx, vy) {
     this.shots.push({ kind, owner, x, y, vx, vy, age: 0, skips: 0, mode: 'fly', fuse: ITEMS[kind].fuse ?? Infinity, wet: y > this.water, dir: Math.sign(vx) || 1 });
   }
@@ -141,7 +147,7 @@ export class World {
         const k = Math.exp(-(it.float ? 2.6 : DRAG) * dt);
         s.vx = s.vx * k + this.current * (it.float ? 420 : CURRENT) * dt;
         s.vy *= k;
-      } else s.vy += G * dt;
+      } else s.vy += G * (it.heavy || 1) * dt;
 
       const rising = s.vy < 0;
       s.x += s.vx * dt; s.y += s.vy * dt;
@@ -177,7 +183,8 @@ export class World {
       if (i === s.owner && s.age < 0.35) continue;
       if (Math.hypot(s.x - c.x, s.y - (c.y - 20 * k)) < CRAB_R * k + size) return this.impact(s, true);
     }
-    for (const b of this.blocks) if (reach(s.x, s.y, b) < size) return this.impact(s, true);
+    if (s.owner < 0 && s.age < 0.4) return true; // a squatter's shot clearing its own fort
+    if (s.owner >= 0) for (const b of this.blocks) if (reach(s.x, s.y, b) < size) return this.impact(s, true);
     if (s.mode !== 'drill' && s.y >= this.terrain.at(s.x)) return this.impact(s, false);
     return s.x > -300 && s.x < W + 300 && s.age < 12;
   }
@@ -230,6 +237,21 @@ export class World {
         }
         return false;
       }
+      case 'geyser': {
+        const r = it.r * (this.amp > 1 ? 1.25 : 1), k = this.amp * (this.crabs[s.owner].atk ?? 1);
+        this.terrain.carve(s.x, s.y, 22);
+        this.emit('geyser', { x: s.x, y: this.terrain.at(s.x) });
+        this.crabs.forEach((c, i) => {
+          this.nearest[i] = Math.min(this.nearest[i], Math.abs(c.x - s.x));
+          if (Math.abs(c.x - s.x) < r + 12) { this.hurt(i, it.dmg * k * this.fury(s.owner)); c.vy = -430; c.vx += (c.x - s.x) * 1.5; c.air = true; }
+        });
+        for (const b of [...this.blocks]) {
+          if (b.goal) this.tnear = Math.min(this.tnear, Math.abs(b.x - s.x));
+          if (Math.abs(b.x - s.x) < r + b.w / 2) { b.vy = -330 / Math.sqrt(BLOCKS[b.kind].mass); b.vx += (b.x - s.x) * 0.8; this.crack(b, 5 * k); }
+        }
+        this.wake();
+        return false;
+      }
       case 'castle':
         this.terrain.pile(s.x, it.r, 88);
         this.wake();
@@ -239,13 +261,16 @@ export class World {
     }
   }
 
+  /** Tango hits harder once below half shell. */
+  fury(i) { const c = this.crabs[i]; return c?.perk === 'fury' && c.hp < c.max / 2 ? 1.3 : 1; }
+
   burst(s) { this.blast(s, s.x, s.y); return false; }
 
   blast(s, x, y) {
-    const it = ITEMS[s.kind], owner = this.crabs[s.owner];
-    const extra = s.skips * (it.bonus || 0) * (owner.shell === 'moon' ? 2 : 1);
-    const dmg = (it.dmg * (it.dry && !s.wet ? it.dry : 1) + extra) * this.amp * (owner.atk ?? 1);
-    const r = it.r * (this.amp > 1 ? 1.25 : 1);
+    const it = ITEMS[s.kind], owner = this.crabs[s.owner], sniped = s.owner < 0;
+    const extra = s.skips * (it.bonus || 0) * (owner?.perk === 'moon' ? 2 : 1) + (it.heavy ? Math.max(0, s.vy - 200) / 14 : 0);
+    const dmg = sniped ? s.dmg : (it.dmg * (it.dry && !s.wet ? it.dry : 1) + extra) * this.amp * (owner.atk ?? 1) * this.fury(s.owner);
+    const r = it.r * (this.amp > 1 && !sniped ? 1.25 : 1);
     this.terrain.carve(x, y, it.soft ? r * 0.3 : r * 0.8);
     this.emit('boom', { x, y, r, kind: s.kind, wet: y > this.water });
     this.crabs.forEach((c, i) => {
@@ -254,11 +279,13 @@ export class World {
       if (d >= r) return;
       const f = 1 - (d / r) ** 1.5;
       this.hurt(i, dmg * f, s.skips);
+      if (it.sting) c.sting = it.sting;
       const l = Math.hypot(dx, dy) || 1, push = (it.knock * f) / k;
       c.vx += (dx / l) * push;
       c.vy += Math.min(0, (dy / l) * push) - push * 0.45;
       c.air = true;
     });
+    if (sniped) return;
     for (const b of [...this.blocks]) {
       if (b.hp <= 0) continue;
       const d = reach(x, y, b);
@@ -361,7 +388,7 @@ export class World {
   hurt(i, n, skips = 0) {
     const c = this.crabs[i];
     n *= c.armor ?? 1;
-    if (c.shell === 'turban') n *= 0.85;
+    if (c.perk === 'turban') n *= 0.85;
     if (this.submerged(c)) n *= 0.75;
     n = Math.round(n);
     if (n < 1) return;
@@ -395,6 +422,8 @@ export class World {
     if (c.air || c.energy <= 0) return 0;
     const step = Math.min(c.energy, 95 * dt) * dir, x = clamp(c.x + step, 34, W - 34);
     if (this.terrain.at(x + dir * 5) - c.y < -13) return 0; // too steep to climb
+    const k = c.size || 1; // walls stop you, unless you are stepping away from them
+    for (const b of this.blocks) if (Math.sign(b.x - c.x) === dir && reach(x, c.y - 20 * k, b) < 20 * k) return 0;
     const went = Math.abs(x - c.x);
     c.x = x; c.y = this.terrain.at(x);
     c.energy -= went;

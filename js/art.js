@@ -78,6 +78,22 @@ const DRAW = {
     c.fillStyle = '#7c5423'; c.beginPath(); c.arc(0, 6, 3.4, Math.PI, 0); c.lineTo(3.4, 11); c.lineTo(-3.4, 11); c.fill();
     line(c, [[0, -1], [0, -12]], 1.4, '#7c5423'); shape(c, [[0, -13], [7, -10.5], [0, -8]], '#f4543f');
   },
+  anchor(c) {
+    c.strokeStyle = '#36424f'; c.lineWidth = 4; c.lineCap = 'round'; c.beginPath(); c.arc(0, 0, 10.5, 0.35, Math.PI - 0.35); c.stroke();
+    line(c, [[0, -8], [0, 10]], 4, '#5b6b80'); line(c, [[-6, -4], [6, -4]], 3.4, '#5b6b80');
+    c.strokeStyle = '#94a6bb'; c.lineWidth = 2.6; c.beginPath(); c.arc(0, -11, 3.2, 0, TAU); c.stroke();
+    shape(c, [[-13, 1], [-6, 3], [-11, 8]], '#36424f'); shape(c, [[13, 1], [6, 3], [11, 8]], '#36424f');
+  },
+  jelly(c) {
+    [-7, -2.5, 2.5, 7].forEach((x, i) => line(c, [[x, 0], [x + 2, 5], [x - 1.5, 9], [x + 1, 13 - (i % 3)]], 2, '#c86bd8'));
+    c.fillStyle = '#e58af0'; c.beginPath(); c.arc(0, 0, 11, Math.PI, 0); c.quadraticCurveTo(0, 5, -11, 0); c.fill(); oval(c, -4, -6, 3.5, 2.2, -0.5, '#fbdcff');
+  },
+  geyser(c) {
+    [[-6, 0.5], [0, 0], [6, -0.5]].forEach(([x, a], i) => line(c, [[x * 0.3, 8], [x, i === 1 ? -12 : -6]], 5, '#7fd6f0'));
+    line(c, [[0, 8], [0, -10]], 2, '#fff'); [[-8, -9], [8, -9], [0, -15]].forEach(([x, y]) => disc(c, x, y, 2.4, '#bfefff'));
+    oval(c, 0, 9, 11, 4, 0, '#5b6b80'); oval(c, 0, 8, 6, 2, 0, '#1f3a4a');
+  },
+  snipe(c) { disc(c, 0, 0, 7, '#2443a8'); disc(c, -2, -2, 3, '#7fa6ff'); },
   limpet(c) {
     [[-6, 4, 7], [6, 5, 6.5], [0, -5, 7.5]].forEach(([x, y, r]) => {
       disc(c, x, y, r, '#3b8f7a'); disc(c, x - 1, y - 1, r * 0.68, '#7ecbb2'); disc(c, x - 1.5, y - 1.5, r * 0.26, '#e8fbf3');
@@ -118,6 +134,19 @@ const SHELL_ART = {
     c.restore();
   },
 };
+// Hats sit on top of the shell, brim at the origin.
+const HATS = {
+  scarf(c) { oval(c, 0, 1, 15, 5, 0, '#ffd23f'); oval(c, 0, -2, 12, 6, 0, '#ffd23f'); shape(c, [[-12, 0], [-24, -5], [-22, 5]], '#e0a800'); [-6, 0, 6].forEach((x) => disc(c, x, -2, 1.7, '#f4543f')); },
+  visor(c) { oval(c, 9, 1, 15, 3.5, 0.08, '#c3341f'); c.fillStyle = '#fff'; c.beginPath(); c.arc(-1, 0, 12, Math.PI, 0); c.fill(); c.fillStyle = '#f4543f'; c.fillRect(-3, -9, 4, 7); c.fillRect(-4.5, -7.5, 7, 4); },
+  patch(c) { oval(c, 0, 0, 20, 5, 0, '#1c2b33'); c.fillStyle = '#1c2b33'; c.beginPath(); c.moveTo(-16, 0); c.quadraticCurveTo(0, -27, 16, 0); c.fill(); disc(c, 0, -8, 4, '#fff'); disc(c, -1.5, -8.5, 1, '#1c2b33'); disc(c, 1.5, -8.5, 1, '#1c2b33'); },
+  chef(c) { c.fillStyle = '#e8eeef'; c.fillRect(-10, -9, 20, 10); [[-8, -14, 8], [0, -18, 9], [8, -14, 8]].forEach(([x, y, r]) => disc(c, x, y, r, '#fff')); },
+  flower(c) { for (let i = 0; i < 5; i++) { const a = (i / 5) * TAU; disc(c, Math.cos(a) * 6, -4 + Math.sin(a) * 6, 5, '#fff'); } disc(c, 0, -4, 4, '#ffd23f'); },
+  goggles(c) { line(c, [[-16, 2], [16, 2]], 5, '#7c4a21'); [-7, 7].forEach((x) => { disc(c, x, -1, 7, '#c9a13b'); disc(c, x, -1, 4.6, '#8fe0f5'); disc(c, x - 1.5, -2.5, 1.4, '#fff'); }); },
+  bowler(c) { oval(c, 0, 0, 18, 4, 0, '#3b2a24'); c.fillStyle = '#4e382f'; c.beginPath(); c.arc(0, -1, 12, Math.PI, 0); c.fill(); c.fillStyle = '#c98b4a'; c.fillRect(-12, -5, 24, 3.5); },
+  pearls(c) { [-14, -8, -2, 4, 10].forEach((x, i) => { disc(c, x, Math.abs(i - 2) * 1.6 - 3, 4, '#e3d5ee'); disc(c, x - 1, Math.abs(i - 2) * 1.6 - 4, 1.5, '#fff'); }); },
+  admiral(c) { c.fillStyle = '#20386e'; c.beginPath(); c.moveTo(-22, 2); c.quadraticCurveTo(0, -30, 22, 2); c.quadraticCurveTo(0, -5, -22, 2); c.fill(); line(c, [[-20, 1], [0, -4], [20, 1]], 2.6, '#ffd23f'); disc(c, 0, -9, 3, '#ffd23f'); },
+  crown(c) { shape(c, [[-14, 2], [-17, -15], [-7, -7], [0, -19], [7, -7], [17, -15], [14, 2]], '#ffd23f'); c.fillStyle = '#e0a800'; c.fillRect(-14, -2, 28, 4); disc(c, 0, -9, 2.6, '#f4543f'); },
+};
 const CRACKS = [
   [[-16, -14], [-8, -8], [-10, 0], [-2, 5]],
   [[10, -20], [6, -10], [12, -4], [7, 6]],
@@ -126,10 +155,11 @@ const CRACKS = [
 
 /**
  * Hermit crab standing on the origin, roughly 70 units wide.
- * o: { shell, color, angle, health 0..1, t, walk, look:[x,y], held, ko, throwing 0..1 }
+ * o: { shell, hat, color (an index into CRAB_COLORS, or { body, dark, light }), angle, health 0..1, t, walk, look:[x,y], held, ko, throwing 0..1 }
  */
+export const paint = (color) => CRAB_COLORS[color] || color;
 export function drawCrab(c, o) {
-  const { body, dark, light } = CRAB_COLORS[o.color], t = o.t || 0;
+  const { body, dark, light } = paint(o.color), t = o.t || 0;
   const left = o.angle > 90, e = left ? 180 - o.angle : o.angle, bob = Math.sin(t * 2.4) * 1.1;
   c.save();
   if (left) c.scale(-1, 1);
@@ -142,6 +172,7 @@ export function drawCrab(c, o) {
   c.translate(-11, -31 + bob); c.rotate(o.ko ? -0.5 : 0);
   SHELL_ART[o.shell](c);
   CRACKS.forEach((k, i) => { if (o.health < [0.7, 0.45, 0.22][i]) { line(c, k, 3.6, '#2a1a1f'); line(c, k.map(([x, y]) => [x + 1.4, y + 1.4]), 1, '#ffffff88'); } });
+  if (HATS[o.hat]) { c.translate(...{ moon: [-2, -23], turban: [-9, -31], can: [-6, -21], cup: [-7, -25] }[o.shell]); c.rotate(-0.16); HATS[o.hat](c); }
   c.restore();
 
   oval(c, 13, -16 + bob, 17, 12, 0.1, dark); oval(c, 13, -18 + bob, 15.5, 10, 0.1, body); oval(c, 10, -22 + bob, 8, 3.6, 0, light);

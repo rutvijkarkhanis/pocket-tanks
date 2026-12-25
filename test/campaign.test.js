@@ -2,9 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Game } from '../js/game.js';
 import { LEVELS, UNLOCKS, levelPlayers } from '../js/levels.js';
+import { fighter, CREW, FOES } from '../js/characters.js';
+import { before, after, CHAPTERS } from '../js/story.js';
 import { ITEMS, HAND_ITEMS } from '../js/items.js';
 
-const start = (n, cpu = null) => { const L = LEVELS[n - 1]; return new Game({ cove: L.cove, seed: L.seed, level: L, players: levelPlayers(L, 'can', cpu) }); };
+const start = (n, cpu = null) => { const L = LEVELS[n - 1]; return new Game({ cove: L.cove, seed: L.seed, level: L, players: levelPlayers(L, fighter('pip', null, { cpu })) }); };
 const until = (g, done, max = 60 * 60 * 5) => { let n = 0; while (!done() && n++ < max) { g.step(); g.world.events.length = 0; } assert.ok(done(), 'never got there'); };
 const lob = (g, power = 10, angle = 120) => { g.me.angle = angle; g.me.power = power; g.throwNow(); }; // a harmless toss behind you
 
@@ -119,4 +121,75 @@ test('breaking four things with one throw wins the throw back', () => {
   for (let i = 0; i < 4000 && g.phase !== 'aim' && g.phase !== 'over'; i++) { g.step(); combo ||= w.events.some((e) => e.type === 'combo'); w.events.length = 0; }
   assert.ok(combo, 'combo called');
   assert.equal(g.throwsLeft, n);
+});
+
+test('squatters throw back at the spot they marked, unless you move or stop them', () => {
+  const play = (act) => {
+    const g = start(6), w = g.world;
+    until(g, () => g.phase === 'aim');
+    assert.equal(g.threats.length, 1);
+    assert.equal(g.threats[0].x, w.crabs[0].x);
+    act(g, w);
+    w.crabs[0].y = w.terrain.at(w.crabs[0].x);
+    const hp = w.crabs[0].hp;
+    w.throwItem = () => w.tally(); // a throw that does nothing
+    g.throwNow(); until(g, () => g.phase === 'tide');
+    return hp - w.crabs[0].hp;
+  };
+  assert.ok(play(() => {}) > 8, 'standing still hurts');
+  assert.equal(play((g, w) => { w.crabs[0].x -= 90; }), 0, 'walking clear does not');
+  assert.equal(play((g, w) => { w.blocks = w.blocks.filter((b) => b !== g.threats[0].from); }), 0, 'nor does knocking out the thrower');
+});
+
+test('weapons are the ones you picked, and run out', () => {
+  const L = LEVELS[59], me = fighter('flint', ['clam', 'whelk', 'gull']);
+  const g = new Game({ cove: L.cove, seed: 1, level: L, players: levelPlayers(L, me) });
+  assert.deepEqual(g.hands[0], ['pebble', 'anchor', 'clam', 'whelk', 'gull']);
+  until(g, () => g.phase === 'aim');
+  g.picked[0] = 4; lob(g);
+  assert.deepEqual(g.hands[0], ['pebble', 'anchor', 'clam', 'whelk'], 'one gull only');
+  assert.equal(g.kind, 'pebble');
+});
+
+test('new weapons: anchors gain from the drop, jellyfish sting on, geysers launch', () => {
+  const g = start(10), w = g.world, foe = w.crabs[1];
+  const drop = (h) => { const c = w.clone(); c.blocks = []; c.throwItem(0, 'pebble', 90, 10); c.shots = []; c.spawn('anchor', 0, foe.x, foe.y - h, 0, 0); for (let i = 0; i < 400 && c.busy; i++) c.step(); return c.dealt[1]; };
+  assert.ok(drop(600) > drop(90) + 5);
+  w.blast({ kind: 'jelly', owner: 0, skips: 0 }, foe.x, foe.y - 20);
+  assert.equal(foe.sting, 3);
+  const f = start(2), v = f.world, squat = v.blocks.find((b) => b.goal), y = squat.y;
+  v.impact({ kind: 'geyser', owner: 0, x: squat.x, y: v.terrain.at(squat.x) }, false);
+  let top = y; for (let i = 0; i < 60; i++) { v.step(); top = Math.min(top, squat.y); }
+  assert.ok(top < y - 15 || squat.hp <= 0, 'up it goes');
+});
+
+test('the story only uses characters that exist, and is told where it can be reached', () => {
+  for (const book of [before, after]) for (const [n, lines] of Object.entries(book)) {
+    assert.ok(LEVELS[n - 1]);
+    for (const [who, text] of lines) { assert.ok(who === null || CREW[who] || FOES[who], `${who} at ${n}`); assert.ok(text.length < 170, `${n}: ${text}`); }
+    // Nobody speaks before they have joined.
+    for (const [who] of lines) if (CREW[who]) assert.ok(CREW[who].after <= +n, `${who} speaks at ${n}`);
+  }
+  for (const c of CHAPTERS) assert.ok(before[c.at], `chapter ${c.title} opens`);
+  for (const c of Object.values(CREW)) if (c.after) assert.ok(after[c.after].some(([who, t]) => who === null && t.includes(c.name)), `${c.name} joins`);
+});
+
+test('an online battle ends the same on both phones, even if their physics drift apart', () => {
+  const make = (me) => new Game({ cove: 'reach', seed: 77, players: [0, 1].map((i) => fighter(i ? 'tango' : 'pip', ['clam', 'urchin', 'jelly'], { remote: i !== me })) });
+  const [a, b] = [make(0), make(1)];
+  for (let n = 0, busy = 0; n < 200000 && !(a.phase === 'over' && b.phase === 'over'); n++) {
+    for (const [g, o] of [[a, b], [b, a]]) {
+      g.step(); g.world.events.length = 0;
+      if (g.outbox) { o.inbox = JSON.parse(JSON.stringify(g.outbox)); g.outbox = null; }
+    }
+    if (a.human !== b.human && a.turn === b.turn && a.phase === 'aim' && b.phase === 'aim') {
+      const [g, o] = a.human ? [a, b] : [b, a];
+      const p = { angle: g.active ? 135 : 45, power: 60 + ((busy++ * 7) % 30) };
+      for (const q of [g, o]) { Object.assign(q.me, p); q.picked[q.active] = busy % q.hands[q.active].length; q.throwNow(); }
+      o.world.shots.forEach((s) => (s.vx *= 1.002)); // the other phone's maths is a touch off
+    }
+  }
+  assert.equal(a.phase, 'over'); assert.equal(b.phase, 'over');
+  assert.equal(a.winner, b.winner);
+  assert.deepEqual(a.world.crabs.map((c) => c.hp), b.world.crabs.map((c) => c.hp));
 });

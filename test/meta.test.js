@@ -9,11 +9,15 @@ const T = Date.UTC(2026, 11, 23, 12); // a Wednesday
 test('a fresh save, and a damaged one, both load safely', () => {
   meta.load(null);
   assert.deepEqual([save.level, save.hearts, save.pearls], [1, 5, 150]);
-  meta.load({ level: 'x', hearts: 99, pearls: NaN, shell: 'cup', stars: { 3: 2, 4: 9 }, boosts: { spy: 7, power: 'no' } });
-  assert.deepEqual([save.level, save.hearts, save.pearls, save.shell], [1, 5, 150, 'cup']);
+  meta.load({ level: 'x', hearts: 99, pearls: NaN, crab: 'marina', picks: ['clam', 'clam', 'nonsense', 7], stars: { 3: 2, 4: 9 }, boosts: { spy: 7, power: 'no' } });
+  assert.deepEqual([save.level, save.hearts, save.pearls, save.crab, save.picks], [1, 5, 150, 'marina', ['clam']]);
   assert.deepEqual([save.stars, save.boosts.spy, save.boosts.power], [{ 3: 2 }, 7, 1]);
-  meta.load({ shell: 'can', beaten: 3, muted: true }); // a save from before the campaign
-  assert.deepEqual([save.shell, save.muted, save.level], ['can', true, 1]);
+  meta.load({ shell: 'turban', muted: true }); // a save from before there were characters
+  assert.deepEqual([save.crab, save.muted, save.level], ['marina', true, 1]);
+  meta.load({ crab: 'wink' });
+  assert.equal(save.crab, 'pip', 'nobody joins before their level is beaten');
+  meta.load({ crab: 'wink', stars: { 60: 1 } });
+  assert.equal(save.crab, 'wink');
 });
 
 test('hearts are lost on a loss and grow back one at a time', () => {

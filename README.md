@@ -9,12 +9,13 @@ What makes it its own game:
 - **The tide is the terrain.** The water moves every turn. Under water, throws slow down and drift with the current. A chart shows the next five turns, so you can plan around it.
 - **Skip shots.** A flat, fast throw bounces off the water and gains damage with each skip.
 - **Loose sand.** Craters slump, dunes collapse, sandcastles make cover. Rock stays put.
-- **Finds, not a shop for weapons.** You hold endless pebbles plus up to three finds. Throw one and the tide washes up another. The 12 finds unlock through the campaign.
+- **Pick your weapons.** Choose a crab and three of 15 weapons before each match. Each has a few throws; pebbles never run out. Weapons unlock through the campaign and are all open in battles.
 - **Forts that fall.** Wood, stone and glass blocks stack, topple and crush what they land on. Kegs blow up their neighbours. Break four things with one throw and you win the throw back.
 - **Each find suits a material.** Whelks chew wood, coconuts crack stone, eggs and skimmers smash glass, a pufferfish shoves a whole fort over.
-- **Two kinds of level.** Evict every squatter within a throw limit, or, every tenth level, crack a boss who throws back from behind a wall.
+- **Everyone fights back.** Squatters mark a spot and throw at it after your turn: walk clear, or knock the thrower out first. Hired rivals and bosses walk, aim and throw.
+- **A story.** Five chapters about who sold Shell Lane, with four crabs who join along the way.
+- **Battles.** Online with a room code, two players on one phone, or against the computer.
 
-Two players can also duel on one screen.
 
 ## Run it
 
@@ -25,6 +26,16 @@ npm start   # http://localhost:8080
 npm test    # simulation, campaign and economy tests
 node tools/balance.js 1 100   # bot plays every level (about a minute)
 ```
+
+## Online play
+
+`js/net.js` connects two phones directly over WebRTC using [PeerJS](https://peerjs.com) (bundled in `js/vendor/`, MIT). A room code is all it takes: no accounts, and no names are sent. Each phone learns the other's network address, as in any direct connection.
+
+Both phones simulate each throw, then the thrower sends the exact result, so small differences between phones never add up. Before a real launch, know that:
+
+- The introduction goes through PeerJS's free public server, a shared community service with no guarantees. Run your own with the `peer` package and point `globalThis.PEER_SERVER` at it.
+- There is no relay (TURN) server of your own, so some mobile networks will not connect. Wi-Fi usually does.
+- Nothing checks for cheating. Ranked play or prizes need a server that referees.
 
 ## Android
 
@@ -67,13 +78,15 @@ The game has been played in WebKit (Safari's engine) on Linux, and the app build
 |---|---|---|
 | Aim and throw | Touch anywhere, pull back, let go | Arrows (Shift for fine), then Space |
 | Speed up a throw | Hold a finger down while it flies | |
-| Scuttle (Versus) | | A, D |
-| Choose a find | Tap it | 1 to 4 |
+| Walk | Hold the arrow buttons | A, D |
+| Choose a find | Tap it | 1 to 5 |
 
 ## Code
 
 | File | Job |
 |---|---|
+| `js/characters.js`, `js/story.js` | The crew, the bosses and the scenes |
+| `js/net.js` | Online rooms |
 | `js/world.js` | Physics. Deterministic, no drawing, can be cloned |
 | `js/terrain.js` | Sand, rock, slumping and the four coves |
 | `js/items.js` | Every find and shell, as data |

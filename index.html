@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>High Tide Grudge</title>
-<meta name="claude:search" content="A turn-based artillery game about hermit crabs feuding across tidal coves, with a 100-level campaign on a scrolling map. Players set angle and power and throw stones, coconuts, eels and other beach finds to crack a rival's shell or smash targets within a throw limit, while the tide changes the physics each turn. It has stars, hearts, pearls, boosters, chests, a daily gift, a weekly league against computer crabs and a shop in test mode that charges nothing. Bright illustrated seaside look; also two players on one screen.">
+<meta name="claude:search" content="A slingshot artillery game about hermit crabs evicted from Shell Lane, with a five-chapter story, six playable crabs, 15 weapons and 100 levels. Players pick a crab and weapons, pull back to throw, topple wood, stone and glass forts, and dodge squatters and bosses who throw back while the tide changes the physics. One-on-one battles online by room code, on one screen or against the computer.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#2f9aa3">
 <meta name="mobile-web-app-capable" content="yes">
@@ -32,7 +32,9 @@
 
 <section id="controls" hidden aria-label="Your turn">
   <div id="hand" role="radiogroup" aria-label="What to throw"></div>
+  <div id="walk"><button id="left" aria-label="Walk left"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><button id="right" aria-label="Walk right"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button><div><i id="energy"></i></div></div>
   <div id="boosts" aria-label="Boosters"></div>
+  <div id="emotes" aria-label="Say something" hidden></div>
 </section>
 
 <nav id="corner">
@@ -54,7 +56,7 @@
   <footer>
     <button class="big" id="play"><b id="playTitle"></b><small id="playLine"></small></button>
     <div id="tabs">
-      <button id="tabShop">Shop</button><button id="tabLeague">League</button><button id="tabDaily">Daily</button><button id="tabShell">Shell</button><button id="tabDuo">Versus</button>
+      <button id="tabShop">Shop</button><button id="tabLeague">League</button><button id="tabDaily">Daily</button><button id="tabCrew">Crew</button><button id="tabDuo" class="hot">Battle</button>
     </div>
   </footer>
 </main>
@@ -64,23 +66,17 @@
   <ul>
     <li><b>Throw.</b> Touch anywhere, pull back like a slingshot, and let go. A longer pull throws harder. Let go close to where you started to cancel.</li>
     <li><b>Evict the squatters.</b> Knock out every rival crab before your throws run out. Knock the fort down on them: falling blocks crush what they land on, and stone lands hardest.</li>
+    <li><b>Mind the red ring.</b> Squatters throw back after your turn, and the ring shows where. Walk clear with the arrows, or knock out the crab marked with a ! before it can throw.</li>
     <li><b>Go for combos.</b> Break four things with one throw and you win the throw back. Kegs blow up their neighbours.</li>
-    <li><b>Pick the right find.</b> Whelks chew wood, coconuts crack stone, eggs and skimmers smash glass, and a pufferfish shoves a whole fort over. Pebbles never run out.</li>
+    <li><b>Pick your weapons.</b> Choose three before each match; each has only a few throws. Your crab always carries its own favourite too, and pebbles never run out. Whelks chew wood, coconuts and anchors crack stone, eggs and skimmers smash glass.</li>
     <li><b>Read the tide.</b> The chart up top shows the water for the next five throws. Things under water slow down and drift, and a flat stone skips off the surface.</li>
     <li><b>Hearts.</b> Losing a level costs a heart. One grows back every 25 minutes.</li>
   </ul>
-  <p class="note">On a keyboard: arrows aim, 1 to 4 choose, Space throws. Hold Shift to aim finely.</p>
+  <p class="note">On a keyboard: arrows aim, A and D walk, 1 to 5 choose, Space throws. Hold Shift to aim finely.</p>
   <button class="big" id="helpClose"><b>Got it</b></button>
 </dialog>
 
-<dialog id="setup">
-  <h2>Two players, one screen</h2>
-  <p>Take turns on this device. Red uses the shell you picked. Versus is always free.</p>
-  <h3>Blue’s shell</h3><div id="shells2" class="shellrow" role="radiogroup" aria-label="Blue’s shell"></div>
-  <h3>Cove</h3><div id="coves" role="radiogroup" aria-label="Cove"></div>
-  <div class="pair"><button id="setupBack">Back</button><button class="hot" id="setupGo">Start the duel</button></div>
-</dialog>
-
+<dialog id="scene" aria-label="Story"></dialog>
 <dialog id="sheet"></dialog>
 <dialog id="result"></dialog>
 <dialog id="fail"></dialog>
