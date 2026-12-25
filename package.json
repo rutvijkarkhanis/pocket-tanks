@@ -1,0 +1,11 @@
+{
+  "name": "high-tide-grudge",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "A turn-based artillery duel between hermit crabs, where the tide changes the physics every turn.",
+  "scripts": {
+    "start": "node serve.js",
+    "test": "node --test"
+  }
+}
