@@ -73,6 +73,17 @@ export class Terrain {
   rockAt(x) { return this.rock[clamp(Math.round(x / COL), 0, N - 1)]; }
   slope(x) { return (this.at(x + 8) - this.at(x - 8)) / 16; }
 
+  /** Level a stretch into a sandbank no lower than `top`, and return its height. */
+  flatten(x0, x1, top) {
+    const a = Math.max(0, Math.round(x0 / COL)), b = Math.min(N - 1, Math.round(x1 / COL));
+    let sum = 0;
+    for (let i = a; i <= b; i++) sum += this.sand[i];
+    const y = Math.min(sum / (b - a + 1), top);
+    for (let i = a; i <= b; i++) { this.rock[i] = Math.max(this.rock[i], y + 30); this.sand[i] = y; }
+    return y;
+  }
+  settle() { for (let i = 0; i < 400 && this.slump(); i++); this.moving = false; }
+
   /** Remove a disc of sand; anything above it falls in. */
   carve(x, y, r) {
     const a = Math.max(0, Math.ceil((x - r) / COL)), b = Math.min(N - 1, Math.floor((x + r) / COL));

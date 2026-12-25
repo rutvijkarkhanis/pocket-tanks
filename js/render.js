@@ -1,8 +1,7 @@
 import { clamp, lerp, rng, smooth } from './util.js';
 import { W, H } from './terrain.js';
 
-import { TARGETS } from './items.js';
-import { drawCrab, drawGull, drawItem, drawTarget, CRAB_COLORS } from './art.js';
+import { drawCrab, drawGull, drawItem, drawBlock, CRAB_COLORS } from './art.js';
 
 const TAU = Math.PI * 2;
 const SCENES = {
@@ -22,8 +21,10 @@ export class Renderer {
     this.reset('bar', 1);
   }
 
-  reset(cove, seed) {
+  /** frame: the stretch of the cove [x0, x1] the camera should fit on screen. */
+  reset(cove, seed, frame = [-30, W + 30]) {
     this.scene = SCENES[cove];
+    this.frame = frame;
     this.t = 0; this.shake = 0; this.flash = 0;
     this.bits = []; this.texts = []; this.rings = []; this.gulls = []; this.zaps = [];
     this.trails = new Map(); this.ghosts = [[], []];
@@ -43,16 +44,16 @@ export class Renderer {
       this.canvas.width = Math.round(w * d); this.canvas.height = Math.round(h * d);
     }
     this.d = d; this.w = w; this.h = h; this.panel = panel;
-    const room = Math.max(160, h - panel);
-    this.scale = Math.min(Math.max(w / W, 0.44), room / 560);
+    const room = Math.max(160, h - panel), span = this.frame[1] - this.frame[0];
+    this.scale = Math.min(Math.max(w / span, 0.34), room / 560);
     this.viewW = w / this.scale;
-    this.base = room;
+    this.base = room - (h > w ? Math.min(room * 0.24, 280 * this.scale) : 0); // on a tall screen, lift the ground into view
   }
 
-  get canPan() { return this.viewW < W - 1; }
+  get canPan() { return this.viewW < this.frame[1] - this.frame[0] - 1; }
   sx(x) { return (x - this.cam) * this.scale + this.w / 2; }
   sy(y) { return this.base - (H - y) * this.scale; }
-  limit(x) { return this.canPan ? clamp(x, this.viewW / 2 - 30, W - this.viewW / 2 + 30) : W / 2; }
+  limit(x) { return this.canPan ? clamp(x, this.frame[0] + this.viewW / 2, this.frame[1] - this.viewW / 2) : (this.frame[0] + this.frame[1]) / 2; }
 
   // ---- effects -----------------------------------------------------------
 
@@ -84,9 +85,11 @@ export class Renderer {
       if (e.n >= 45 && e.skips) this.say(e.x, e.y - 58, 'Skip shot!', '#ffe04a', 30);
     } else if (e.type === 'heal') { if (e.n > 0) this.say(e.x, e.y - 64, `+${e.n}`, '#c9ffe0', 28); }
     else if (e.type === 'break') {
-      this.spray(22, e.x, e.y, { v: 260, r: 4.5, color: e.kind === 'buoy' ? '#f4543f' : e.kind === 'keg' ? '#ffd23f' : '#c98b4a', spread: 5, w: 20 });
-      this.say(e.x, e.y - 30, 'Smash!', '#ffe04a', 26);
-    } else if (e.type === 'pop') { this.spray(16, e.x, e.y, { v: 200, r: 3, color: '#bfefff', spread: 6.3, g: 100 }); this.say(e.x, e.y - 50, 'Blocked!', '#bfefff', 26); }
+      const color = { wood: '#c98b4a', stone: '#8f98a3', glass: '#bff5ee', keg: '#ffd23f', crab: '#3f6fe8' }[e.kind];
+      this.spray(e.goal ? 26 : 12, e.x, e.y, { v: e.goal ? 300 : 210, r: e.kind === 'glass' ? 3 : 4.5, color, spread: 6.3, w: e.w * 0.7 });
+      if (e.goal) { this.say(e.x, e.y - 34, 'Evicted!', '#ffe04a', 26); this.shake = Math.max(this.shake, 5); }
+    } else if (e.type === 'combo') { this.say(this.cam, 430, `Combo ×${e.n}! +1 throw`, '#ffe04a', 38); }
+    else if (e.type === 'quake') this.shake = 16;
     else if (e.type === 'thud') this.spray(6, e.x, e.y, { v: 120, r: 3, color: s.sand[0] });
     else if (e.type === 'drill') this.spray(20, e.x, e.y, { v: 260, r: 3.5, color: s.sand[0], w: 14 });
     else if (e.type === 'split') this.spray(12, e.x, e.y, { v: 130, r: 3, color: '#ff8a2a', spread: 6.3, g: 200 });
@@ -178,7 +181,7 @@ export class Renderer {
     this.ground(w, L, R);
     this.drawDecor(w);
     if (ui.aim) this.aimGuide(game, ui);
-    for (const q of w.targets) { c.save(); c.translate(q.x, q.y); drawTarget(c, q.kind, q.hp < TARGETS[q.kind].hp); c.restore(); }
+    for (const q of w.blocks) { c.save(); c.translate(q.x, q.y); drawBlock(c, q, q.hp < q.max); c.restore(); }
     w.crabs.forEach((b, i) => this.crab(game, b, i, ui));
     for (const [shot, tr] of this.trails) this.shot(shot, tr);
     for (const o of this.gulls) {
@@ -290,7 +293,7 @@ export class Renderer {
 
   crab(game, b, i, ui) {
     const c = this.c, active = game.active === i && game.phase === 'aim', q = game.world.shots[0], k = b.size || 1;
-    const foe = game.world.crabs[1 - i] || game.world.targets[0] || { x: b.x + 100, y: b.y };
+    const foe = game.world.crabs[1 - i] || game.world.blocks.find((o) => o.goal) || { x: b.x + 100, y: b.y };
     c.save(); c.translate(b.x, b.y);
     if (b.air) c.rotate(clamp(b.vx / 900, -0.5, 0.5));
     else c.rotate(Math.atan(game.world.terrain.slope(b.x)) * 0.6);
@@ -302,11 +305,7 @@ export class Renderer {
     });
     c.restore();
     (this.lastX ??= [])[i] = b.x;
-    if (b.bubble) {
-      c.fillStyle = '#bfefff44'; c.strokeStyle = '#ffffffcc'; c.lineWidth = 3;
-      c.beginPath(); c.arc(b.x, b.y - 26 * k, 48 * k, 0, TAU); c.fill(); c.stroke();
-      c.beginPath(); c.arc(b.x, b.y - 26 * k, 38 * k, -2.4, -1.5); c.stroke();
-    }
+
     if (active && !ui.attract) {
       const y = b.y - 92 * k + Math.sin(this.t * 4) * 4;
       c.fillStyle = '#fff'; c.beginPath(); c.moveTo(b.x - 11, y - 10); c.lineTo(b.x + 11, y - 10); c.lineTo(b.x, y + 5); c.fill();
@@ -314,7 +313,13 @@ export class Renderer {
   }
 
   aimGuide(game, ui) {
-    const c = this.c, old = this.ghosts[game.active], p = ui.preview;
+    const c = this.c, old = this.ghosts[game.active], p = ui.preview, me = game.me;
+    if (ui.pull) { // the slingshot band, stretched the way the finger pulled
+      const a = (me.angle * Math.PI) / 180, l = 24 + me.power * 0.9, hx = me.x, hy = me.y - 26, tx = hx - Math.cos(a) * l, ty = hy + Math.sin(a) * l;
+      c.strokeStyle = '#10343d'; c.lineWidth = 7; c.lineCap = 'round'; c.beginPath(); c.moveTo(hx, hy); c.lineTo(tx, ty); c.stroke();
+      c.strokeStyle = '#ffd23f'; c.lineWidth = 3.5; c.beginPath(); c.moveTo(hx, hy); c.lineTo(tx, ty); c.stroke();
+      c.fillStyle = '#ffd23f'; c.strokeStyle = '#10343d'; c.lineWidth = 3; c.beginPath(); c.arc(tx, ty, 9, 0, TAU); c.fill(); c.stroke();
+    }
     c.fillStyle = '#fff';
     c.globalAlpha = 0.34;
     for (let i = 0; i < old.length; i += 12) { c.beginPath(); c.arc(old[i], old[i + 1], 2.6, 0, TAU); c.fill(); }

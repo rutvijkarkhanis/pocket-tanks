@@ -191,29 +191,36 @@ export function drawGull(c, t, dir) {
   c.restore();
 }
 
-/** A target standing on the origin, about 36 wide. hurt: it has taken a knock. */
-export function drawTarget(c, kind, hurt) {
-  if (kind === 'crate') {
-    c.fillStyle = '#c98b4a'; c.fillRect(-17, -33, 34, 33); c.fillStyle = '#a56a30'; c.fillRect(8, -33, 9, 33);
-    c.strokeStyle = '#7c4a1e'; c.lineWidth = 3; c.lineJoin = 'round'; c.strokeRect(-15.5, -31.5, 31, 30);
-    line(c, [[-14, -30], [14, -3]], 3, '#7c4a1e'); line(c, [[14, -30], [-14, -3]], 3, '#7c4a1e');
-  } else if (kind === 'buoy') {
-    line(c, [[0, -30], [0, -46]], 3, '#33424d'); disc(c, 0, -48, 4.5, '#ffd23f');
-    disc(c, 0, -16, 17, '#f4543f'); c.fillStyle = '#fff'; c.fillRect(-16.5, -21, 33, 9); oval(c, -6, -26, 5, 3, -0.5, '#ff9c8a');
-    c.fillStyle = '#b52d2b'; c.beginPath(); c.arc(0, -16, 17, 0.25, Math.PI - 0.25); c.fill();
-  } else if (kind === 'keg') {
+/** A fort block centred on the origin. hurt: it has taken a knock. */
+export function drawBlock(c, b, hurt) {
+  const { w, h } = b, x = -w / 2, y = -h / 2;
+  if (b.kind === 'crab') { // a squatter: a small rival crab, facing the player
+    const k = b.big ? 0.84 : 0.66;
+    c.save(); c.translate(3, h / 2); c.scale(k, k);
+    drawCrab(c, { shell: b.shell, color: 1, angle: 150, health: hurt ? 0.4 : 1, t: b.x, look: [-1, hurt ? 0.6 : -0.1] });
+    c.restore();
+    return;
+  }
+  if (b.kind === 'keg') {
+    c.save(); c.translate(0, h / 2); c.scale(w / 34, h / 34);
     c.fillStyle = '#b5332e'; c.beginPath(); c.moveTo(-13, 0); c.quadraticCurveTo(-19, -17, -13, -34); c.lineTo(13, -34); c.quadraticCurveTo(19, -17, 13, 0); c.fill();
     c.fillStyle = '#7d1a1a'; c.beginPath(); c.moveTo(5, 0); c.quadraticCurveTo(11, -17, 5, -34); c.lineTo(13, -34); c.quadraticCurveTo(19, -17, 13, 0); c.fill();
     c.fillStyle = '#ffd23f'; c.fillRect(-15.5, -29, 31, 4); c.fillRect(-15.5, -9, 31, 4);
-    c.save(); c.translate(-1, -17); star(c, 6, 2.6, 6, '#ffd23f'); c.restore();
-    line(c, [[0, -34], [3, -41], [8, -42]], 2, '#33424d'); disc(c, 9, -42, 2.6, '#ff8a2a');
-  } else {
-    c.fillStyle = '#7c5423'; c.fillRect(-19, -22, 38, 22); c.beginPath(); c.ellipse(0, -22, 19, 12, 0, Math.PI, 0); c.fill();
-    c.fillStyle = '#5a3a14'; c.fillRect(10, -22, 9, 22);
-    c.fillStyle = '#ffd23f'; c.fillRect(-19, -24, 38, 4); c.fillRect(-12, -33, 4, 33); c.fillRect(8, -33, 4, 33); c.fillRect(-4, -22, 8, 9);
-    disc(c, 0, -17, 1.8, '#5a3a14');
+    c.translate(-1, -17); star(c, 6, 2.6, 6, '#ffd23f'); c.restore();
+    return;
   }
-  if (hurt) line(c, [[-9, -30], [-3, -21], [-8, -14], [0, -6]], 2.4, '#2a1a1f');
+  const [face, edge, lite] = { wood: ['#c98b4a', '#8a5526', '#e3ab6c'], stone: ['#8f98a3', '#5d6672', '#b4bcc6'], glass: ['#8fe0d6cc', '#3fa79bcc', '#e6fffbcc'] }[b.kind];
+  c.fillStyle = edge; c.fillRect(x, y, w, h);
+  c.fillStyle = face; c.fillRect(x + 2, y + 2, w - 4, h - 5);
+  c.fillStyle = lite; c.fillRect(x + 2, y + 2, w - 4, 3);
+  c.strokeStyle = edge; c.lineWidth = 1.5; c.beginPath();
+  if (b.kind === 'wood') { // grain along the long side
+    if (w >= h) for (let i = 1; i < 3; i++) { c.moveTo(x + 5, y + (h * i) / 3); c.lineTo(x + w - 5, y + (h * i) / 3); }
+    else for (let i = 1; i < 3; i++) { c.moveTo(x + (w * i) / 3, y + 5); c.lineTo(x + (w * i) / 3, y + h - 5); }
+  } else if (b.kind === 'stone') { c.moveTo(x + w * 0.2, y + h * 0.35); c.lineTo(x + w * 0.45, y + h * 0.35); c.moveTo(x + w * 0.55, y + h * 0.7); c.lineTo(x + w * 0.8, y + h * 0.7); }
+  else { c.strokeStyle = '#ffffffcc'; c.moveTo(x + 5, y + h - 4); c.lineTo(x + Math.min(w * 0.4, 22), y + 4); }
+  c.stroke();
+  if (hurt) line(c, [[x + w * 0.3, y + 2], [x + w * 0.45, y + h * 0.4], [x + w * 0.35, y + h * 0.6], [x + w * 0.55, y + h - 2]], 2.2, '#2a1a1f');
 }
 
 /** A booster icon centred on the origin, about 26 wide. */
@@ -231,8 +238,9 @@ export function drawBoost(c, id) {
       c.save(); c.rotate(a); c.beginPath(); c.arc(0, 0, 9, -2.6, -0.4); c.stroke();
       shape(c, [[12.5, -1], [4.5, -3], [9, -10]], '#2a9d8f'); c.restore();
     }
-  } else {
-    disc(c, 0, 0, 12, '#bfefff'); c.strokeStyle = '#5fb8d8'; c.lineWidth = 2.4; c.beginPath(); c.arc(0, 0, 12, 0, TAU); c.stroke();
-    oval(c, -4.5, -5, 4, 2.4, -0.6, '#fff');
+  } else { // tremor: a cracked slab with shake marks
+    c.fillStyle = '#8f98a3'; c.fillRect(-10, -3, 20, 12); c.fillStyle = '#b4bcc6'; c.fillRect(-10, -3, 20, 3);
+    line(c, [[-2, -3], [1, 2], [-2, 5], [1, 9]], 2, '#2a1a1f');
+    for (const d of [-1, 1]) { line(c, [[d * 13, -9], [d * 10, -5]], 2.4, '#ff8a2a'); line(c, [[d * 6, -12], [d * 5, -7]], 2.4, '#ff8a2a'); }
   }
 }

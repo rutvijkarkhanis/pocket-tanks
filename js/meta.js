@@ -17,7 +17,7 @@ export const PACKS = [
   { id: 'p4000', name: 'Chest', usd: 19.99, pearls: 4000 },
   { id: 'p9000', name: 'Treasure', usd: 39.99, pearls: 9000 },
 ];
-export const DAILY = [{ pearls: 20 }, { boost: 'spy' }, { pearls: 30 }, { boost: 'bubble' }, { pearls: 40 }, { boost: 'power' }, { pearls: 100, boost: 'again' }];
+export const DAILY = [{ pearls: 20 }, { boost: 'spy' }, { pearls: 30 }, { boost: 'quake' }, { pearls: 40 }, { boost: 'power' }, { pearls: 100, boost: 'again' }];
 
 /**
  * Payments. Nothing is charged in this build: `live` is false and the shop says so.
@@ -39,7 +39,7 @@ export function track(name, data = {}) {
 const KEY = 'high-tide-grudge.v1';
 const fresh = () => ({
   shell: 'moon', muted: false, level: 1, stars: {}, pearls: 150,
-  boosts: { spy: 2, power: 1, again: 1, bubble: 1 },
+  boosts: { spy: 2, power: 1, again: 1, quake: 1 },
   hearts: MAX_HEARTS, heartAt: 0, streak: 0, chests: 0,
   daily: { day: 0, last: '' }, league: { week: 0, pts: 0 }, starter: false,
 });
@@ -48,6 +48,7 @@ export const save = fresh();
 /** Merge a stored save over the defaults, keeping only values of the right type. */
 export function load(raw) {
   const base = fresh();
+  if (typeof raw?.boosts?.bubble === 'number' && raw.boosts.quake === undefined) raw.boosts.quake = raw.boosts.bubble; // Bubble became Tremor
   for (const k in base) {
     const v = raw?.[k], d = base[k];
     if (typeof d === 'object') { for (const j in d) if (typeof v?.[j] === typeof d[j]) d[j] = v[j]; if (k === 'stars' && v) for (const n in v) if (v[n] >= 1 && v[n] <= 3) d[n] = v[n]; }

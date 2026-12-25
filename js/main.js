@@ -17,13 +17,13 @@ const $ = (id) => document.getElementById(id);
 const view = new Renderer($('view'));
 const ui = { aim: false, preview: [], attract: true, spy: false };
 let game, match = null;            // match: how the current game was set up, null on the map
-let dragging = null, walking = 0, ended = false, shown = '';
+let dragging = null, walking = 0, ended = false, shown = '', hurry = false;
 
 function begin(setup) {
   const seed = setup.level ? setup.level.seed : (Math.random() * 1e9) | 0;
   game = new Game({ cove: setup.cove, players: setup.players, level: setup.level || null, seed });
-  view.reset(setup.cove, seed);
-  dragging = null; walking = 0; ended = false; shown = '';
+  view.reset(setup.cove, seed, setup.level?.frame);
+  dragging = null; hurry = false; walking = 0; ended = false; shown = '';
 }
 function toMap() { // two CPU crabs keep the map screen alive, in the world you have reached
   match = null; ui.attract = true;
@@ -49,8 +49,8 @@ function startLevel(n) {
   startMatch({ level: L, cove: L.cove, players: levelPlayers(L, save.shell) });
   // A win streak starts you with free boosters, which is what makes it hurt to lose.
   if (save.streak >= 1) game.spy = true;
-  if (save.streak >= 2) game.world.crabs[0].bubble = true;
-  if (save.streak >= 3) game.amp = true;
+  if (save.streak >= 2) game.amp = true;
+  if (save.streak >= 3) game.throwsLeft++;
   meta.track('level_start', { n, streak: save.streak });
 }
 function finish() {
@@ -103,9 +103,9 @@ function drawTide() {
 function drawHand() {
   const i = game.players[game.active].cpu === null ? game.active : 0, hand = game.hands[i];
   radios($('hand'), hand.map((_, n) => n), game.picked[i], (b, n) => {
-    b.append(picture(46, 46, 1.45, (c) => drawItem(c, hand[n])), ITEMS[hand[n]].name); b.title = ITEMS[hand[n]].tip;
+    b.append(picture(46, 46, 1.45, (c) => drawItem(c, hand[n])));
+    b.setAttribute('aria-label', ITEMS[hand[n]].name); b.title = ITEMS[hand[n]].tip;
   }, (n) => pick(n));
-  $('tip').textContent = ITEMS[hand[game.picked[i]]].tip;
 }
 function drawBoosts() {
   $('boosts').replaceChildren(...Object.keys(BOOSTS).map((k) => {
@@ -122,13 +122,14 @@ function useBoost(k) {
   if (!game.human || game.active !== 0) return;
   if (game.has(k)) return banner(`${BOOSTS[k].name} is already on`);
   if (save.boosts[k] < 1) return screens.shop(() => (shown = ''));
+  if (k === 'quake' && !game.world.blocks.length) return banner('Nothing here to shake');
   game.use(k); meta.useBoost(k); play('pop');
   banner(`${BOOSTS[k].name}: ${BOOSTS[k].tip}`);
 }
 /** Refresh the DOM only when something it shows has changed. */
 function sync() {
-  const w = game.world, me = game.me, L = match.level, flags = Object.keys(BOOSTS).map((k) => [save.boosts[k], game.has(k)]);
-  const key = [game.turn, game.phase, game.picked, game.hands, w.crabs.map((c) => c.hp), w.targets.length, game.throwsLeft, flags].join('|');
+  const w = game.world, L = match.level, flags = Object.keys(BOOSTS).map((k) => [save.boosts[k], game.has(k)]);
+  const key = [game.turn, game.phase, game.picked, game.hands, w.crabs.map((c) => c.hp), w.left, game.throwsLeft, flags].join('|');
   if (key !== shown) {
     shown = key;
     drawTide(); drawHand();
@@ -141,19 +142,11 @@ function sync() {
       p.querySelector('span').textContent = text;
     };
     w.crabs.forEach((c, i) => plate(i, match.players[i].name, c.hp / c.max, `Shell ${Math.round(c.hp)} of ${c.max}`));
-    if (game.goal === 'smash') plate(1, 'Targets', w.targets.length / game.total, `${w.targets.length} of ${game.total} left`);
+    if (game.goal === 'raid') plate(1, 'Squatters', w.left / game.total, `${w.left} of ${game.total} left`);
     $('throwsN').textContent = Math.max(0, game.throwsLeft);
     $('throws').classList.toggle('low', game.throwsLeft <= 2);
     $('controls').classList.toggle('wait', !game.human);
     $('controls').inert = !game.human;
-    $('throw').textContent = game.human && ITEMS[game.kind].self ? 'Use' : 'Throw';
-  }
-  if (game.human) {
-    const e = me.angle > 90 ? 180 - me.angle : me.angle;
-    const put = (id, v) => { if ($(id).value !== v) $(id).value = v; };
-    put('angle', String(Math.round(180 - me.angle))); put('power', String(Math.round(me.power)));
-    put('angleOut', `${Math.round(e)}° ${me.angle > 90 ? 'left' : me.angle < 90 ? 'right' : 'up'}`); put('powerOut', String(Math.round(me.power)));
-    $('energy').style.width = Math.max(0, me.energy / (130 * (me.shell === 'can' ? 1.6 : 1))) * 100 + '%';
   }
 }
 let bannerTimer;
@@ -163,39 +156,36 @@ function banner(text) {
 }
 
 // ---- controls -------------------------------------------------------------------
-const pick = (n) => { if (game.human && n < game.hands[game.active].length) game.picked[game.active] = n; };
+// Slingshot: touch anywhere, pull back, let go. The throw goes the opposite way to the pull.
+const ARM = 26;                    // pixels of pull before a release counts as a throw
+const pick = (n) => {
+  if (!game.human || n >= game.hands[game.active].length) return;
+  game.picked[game.active] = n;
+  banner(`${ITEMS[game.kind].name}: ${ITEMS[game.kind].tip}`);
+};
 const fire = () => { if (game.human && !game.me.air) { dragging = null; walking = 0; game.throwNow(); } };
-$('throw').onclick = fire;
-$('angle').oninput = (e) => { if (game.human) game.me.angle = 180 - e.target.value; };
-$('power').oninput = (e) => { if (game.human) game.me.power = +e.target.value; };
-for (const [id, d] of [['left', -1], ['right', 1]]) {
-  $(id).onpointerdown = (e) => { walking = d; e.currentTarget.setPointerCapture(e.pointerId); };
-  $(id).onpointerup = $(id).onpointercancel = $(id).onlostpointercapture = () => (walking = 0);
-}
 
 const canvas = $('view');
 canvas.onpointerdown = (e) => {
   if (!match || !e.isPrimary) return;
-  const c = game.me, x = view.sx(c.x), y = view.sy(c.y - 24);
-  if (game.human && (!view.canPan || Math.hypot(e.clientX - x, e.clientY - y) < 60)) dragging = { aim: true, x, y, moved: false, sx: e.clientX, sy: e.clientY };
-  else if (view.canPan) dragging = { aim: false, sx: e.clientX, cam: view.cam };
-  else return;
+  hurry = !game.human;             // holding a finger down while things fly speeds them up
+  if (!game.human) return;
+  dragging = { sx: e.clientX, sy: e.clientY, armed: false };
   canvas.setPointerCapture(e.pointerId);
 };
 canvas.onpointermove = (e) => {
-  if (!dragging) return;
-  if (!dragging.aim) { view.pan = view.limit(dragging.cam - (e.clientX - dragging.sx) / view.scale); return; }
-  if (!game.human) return;
-  if (!dragging.moved && Math.hypot(e.clientX - dragging.sx, e.clientY - dragging.sy) < 5) return;
-  dragging.moved = true;
-  const dx = e.clientX - dragging.x, dy = dragging.y - e.clientY, d = Math.hypot(dx, dy);
-  if (d < 14) return;
+  if (!dragging || !game.human) return;
+  const dx = dragging.sx - e.clientX, dy = e.clientY - dragging.sy, d = Math.hypot(dx, dy);
+  dragging.armed = d >= ARM;
+  if (!dragging.armed) return;
   let a = (Math.atan2(dy, dx) * 180) / Math.PI;
   if (a < 0) a = dx > 0 ? 0 : 180;
   game.me.angle = a;
-  game.me.power = clamp(10 + (d - 14) * (90 / Math.min(260, view.w * 0.42)), 10, 100);
+  game.me.power = clamp(10 + (d - ARM) * (90 / Math.min(230, Math.min(view.w, view.h) * 0.5)), 10, 100);
 };
-canvas.onpointerup = canvas.onpointercancel = () => (dragging = null);
+canvas.onpointerup = () => { hurry = false; const go = dragging?.armed; dragging = null; if (go) fire(); };
+canvas.onpointercancel = () => { hurry = false; dragging = null; };
+canvas.oncontextmenu = (e) => e.preventDefault();
 
 const held = new Set();
 let fine = false;
@@ -231,7 +221,7 @@ function preview() {
   const w = game.world.clone(), pts = [], kind = game.kind, all = game.spy && game.active === 0;
   if (ITEMS[kind].self) return pts;
   w.throwItem(game.active, kind, game.me.angle, game.me.power);
-  for (let i = 0; i < (all ? 700 : 44) && w.shots.length && (all || (w.shots.length === 1 && w.shots[0].kind === kind)); i++) {
+  for (let i = 0; i < (all ? 700 : 54) && w.shots.length && (all || (w.shots.length === 1 && w.shots[0].kind === kind)); i++) {
     pts.push(w.shots[0].x, w.shots[0].y); w.step(DT);
   }
   return pts;
@@ -241,7 +231,9 @@ function preview() {
 let last = performance.now(), owed = 0;
 function frame(now) {
   requestAnimationFrame(frame);
-  owed = Math.min(owed + (now - last) / 1000, 0.1);
+  // Nobody wants to watch a slow lob: everything but aiming runs fast, faster with a finger held down.
+  const speed = !match || game.phase === 'aim' ? 1 : hurry ? 3 : 1.3;
+  owed = Math.min(owed + ((now - last) / 1000) * speed, 0.1);
   last = now;
   const paused = match && document.querySelector('dialog[open]');
   view.resize(match ? $('controls').offsetHeight : 0);
@@ -265,6 +257,7 @@ function frame(now) {
   ui.aim = !ui.attract && game.human;
   ui.spy = ui.aim && game.spy && game.active === 0;
   ui.preview = ui.aim ? preview() : [];
+  ui.pull = ui.aim && !!dragging?.armed;
   view.draw(game, ui);
   if (match) {
     sync();
@@ -272,6 +265,7 @@ function frame(now) {
   } else if (game.phase === 'over' && game.time > 2.5) toMap();
 }
 
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {}); // offline play once installed
 showMute();
 toMap();
 requestAnimationFrame(frame);

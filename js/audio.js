@@ -56,6 +56,8 @@ const SOUNDS = {
   tap: () => tone(660, 760, 0.05, 0.1, 'triangle'),
   break: () => { hiss(1800, 0.25, 0.5, 'bandpass', 500); tone(330, 110, 0.18, 0.3, 'square'); },
   pop: () => tone(500, 1500, 0.12, 0.25),
+  combo: () => [659, 784, 988, 1319].forEach((f, i) => tone(f, f, 0.14, 0.16, 'square', i * 0.06)),
+  quake: () => { hiss(300, 0.9, 0.7, 'lowpass', 60); tone(70, 40, 0.8, 0.5); },
   coin: () => [988, 1319].forEach((f, i) => tone(f, f, 0.16, 0.14, 'square', i * 0.07)),
   star: (e) => tone(660 * 1.26 ** (e.n || 0), 660 * 1.26 ** (e.n || 0), 0.3, 0.2, 'triangle'),
   lose: () => [392, 330, 262].forEach((f, i) => tone(f, f * 0.97, 0.35, 0.18, 'triangle', i * 0.16)),

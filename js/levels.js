@@ -1,22 +1,23 @@
 // The campaign: 100 levels in five worlds of 20, built from rules rather than typed out.
-// Each world repeats one rhythm, so players learn what kind of level comes next:
-//   1 breather · 4, 8 targets · 7 hard · 10 mid boss · 11 breather · 14, 18 targets · 16 hard · 20 world boss
+// Most levels are raids: squatter crabs sit in forts of wood, stone and glass, and you
+// have a few throws to knock them all out. Every tenth level is a boss who throws back.
+// Each world repeats one rhythm, so players learn what comes next:
+//   1 breather · 7 hard · 10 mid boss · 11 breather · 16 hard · 20 world boss
 // New finds arrive one at a time, each on a level that hands you only that find.
 import { clamp, rng } from './util.js';
 
 export const WORLDS = [
-  { cove: 'bar', name: 'Morning Bar', tint: '#ffd9b8', tide: { lo: 760, hi: 650, cur: 0.4 } },
-  { cove: 'shelf', name: 'Noon Shelf', tint: '#b6ecf2', tide: { lo: 770, hi: 610, cur: 0.7 } },
-  { cove: 'reach', name: 'Ember Reach', tint: '#ffb38a', tide: { lo: 780, hi: 580, cur: 1 } },
-  { cove: 'pool', name: 'Moon Pool', tint: '#8fd0c4', tide: { lo: 760, hi: 570, cur: 1 } },
-  { cove: 'gut', name: 'Thunder Gut', tint: '#b7b4cf', tide: { lo: 770, hi: 560, cur: 1 } },
+  { cove: 'bar', name: 'Morning Bar', tint: '#ffd9b8', tide: { lo: 760, hi: 660, cur: 0.4 } },
+  { cove: 'shelf', name: 'Noon Shelf', tint: '#b6ecf2', tide: { lo: 770, hi: 640, cur: 0.7 } },
+  { cove: 'reach', name: 'Ember Reach', tint: '#ffb38a', tide: { lo: 780, hi: 630, cur: 1 } },
+  { cove: 'pool', name: 'Moon Pool', tint: '#8fd0c4', tide: { lo: 770, hi: 620, cur: 1 } },
+  { cove: 'gut', name: 'Thunder Gut', tint: '#b7b4cf', tide: { lo: 780, hi: 610, cur: 1 } },
 ];
 
-/** Level number → the find it introduces. */
-export const UNLOCKS = { 3: 'skimmer', 5: 'coconut', 9: 'urchin', 12: 'starfish', 15: 'limpet', 22: 'whelk', 26: 'clam', 33: 'gull', 42: 'puffer', 46: 'eel', 62: 'fish', 66: 'castle' };
+/** Level number → the find it introduces. Limpets and sandcastles are for Versus only. */
+export const UNLOCKS = { 3: 'skimmer', 5: 'coconut', 9: 'urchin', 12: 'starfish', 15: 'whelk', 22: 'clam', 26: 'gull', 33: 'puffer', 42: 'eel', 46: 'fish' };
 
 export const NAMES = ['Pip', 'Gritty', 'Salty Sue', 'Clawdia', 'Mr. Pinch', 'Shelly', 'Bubbles', 'Dune', 'Kelpie', 'Snips', 'Marina', 'Old Flint', 'Coral', 'Nudge', 'Tango', 'Brack', 'Sprat', 'Wink'];
-const SHELLS = ['can', 'cup', 'turban', 'moon'];
 const BOSSES = [
   ['Barnaby', 'can', 'Moved into your shell. Says it was empty.', {}],
   ['Duchess Brine', 'cup', 'Told the whole reef you walk forwards. Mends 4 a turn.', { regen: 4 }],
@@ -30,50 +31,86 @@ const BOSSES = [
   ['Queen Undertow', 'turban', 'Claims the tide works for her. Thick shell, mends 3 a turn.', { armor: 0.8, regen: 3 }],
 ];
 
+// Fort plans. Each piece is [kind, x from the middle, height of its base, width, height].
+// A squatter is ['crab', x, base]; the builder gives it a size.
+const PLANS = {
+  tower: (m, k) => [...Array.from({ length: k }, (_, i) => [m, 0, i * 38, 38, 38]), ['crab', 0, k * 38]],
+  hut: (m, k, roof) => Array.from({ length: k }, (_, f) => {
+    const w = 38 - f * 5, b = f * 64;
+    return [[m, -w, b, 14, 52], [m, w, b, 14, 52], ['crab', 0, b], [roof, 0, b + 52, w * 2 + 30, 12]];
+  }).flat(),
+  pile: (m) => [[m, -40, 0, 38, 38], [m, 0, 0, 38, 38], [m, 40, 0, 38, 38], [m, -20, 38, 38, 38], [m, 20, 38, 38, 38], ['crab', 0, 76]],
+  bridge: (m, k) => [[m, -62, 0, 34, 34], [m, -62, 34, 34, 34], [m, 62, 0, 34, 34], [m, 62, 34, 34, 34], [m, 0, 68, 160, 12], ['crab', 0, 80], k > 1 ? ['keg', 0, 0, 26, 34] : ['crab', 0, 0]],
+  bunker: () => [['stone', -38, 0, 16, 46], ['stone', 38, 0, 16, 46], ['crab', 0, 0], ['glass', 0, 46, 104, 10]],
+};
+const WIDTH = { tower: 38, hut: 106, pile: 118, bridge: 160, bunker: 104 };
+
 function make(n) {
   const w = Math.floor((n - 1) / 20), p = ((n - 1) % 20) + 1, world = WORLDS[w], t = (n - 1) / 99, r = rng(n * 7919 + 13);
-  const boss = p % 10 === 0, smash = [4, 8, 14, 18].includes(p), hard = p === 7 || p === 16, easy = p === 1 || p === 11;
-  const guard = smash && (p === 8 || p === 18);
+  const boss = p % 10 === 0, hard = p === 7 || p === 16, easy = p === 1 || p === 11;
   const unlocked = Object.keys(UNLOCKS).filter((k) => k <= n).map((k) => UNLOCKS[k]);
 
   const tide = { ...world.tide };
   let tag = null;
-  if (p === 5) { tide.lo = tide.hi = Math.max(tide.hi, 620); tag = 'Spring tide: the water stays high'; }
+  if (p === 5) { tide.lo = tide.hi; tag = 'Spring tide: the water stays high'; }
   if (p === 13) { tide.hi = tide.lo; tag = 'Ebb: the water stays low'; }
   if (p === 17) { tide.rip = true; tag = 'Rip current: full strength every turn'; }
 
-  let foe = null;
-  if (!smash || guard) {
-    const [name, shell, line, perks] = boss ? BOSSES[n / 10 - 1] : [NAMES[(n * 7) % NAMES.length], SHELLS[(n * 3) % 4], null, {}];
-    foe = {
-      name, shell, line, ...perks,
-      hp: Math.round(((45 + 75 * t) * (boss ? 1.35 : hard ? 1.15 : 1)) / 5) * 5,
-      cpu: clamp(0.08 + 0.62 * t + (hard ? 0.1 : 0) + (boss ? 0.08 : 0) - (easy ? 0.1 : 0), 0.05, 0.85),
-      atk: (0.55 + 0.33 * t) * (boss ? 0.68 : guard ? 0.7 : 1), size: boss ? 1.4 : 1, rage: boss,
-    };
-  }
+  const px = 400 + Math.round((r() - 0.5) * 40), blocks = [];
+  const add = (cx, piece) => {
+    const [kind, dx, b, pw, ph] = piece;
+    if (kind !== 'crab') return blocks.push({ kind, x: cx + dx, b, w: pw, h: ph });
+    const big = n > 40 && r() < 0.25;
+    blocks.push({ kind, x: cx + dx, b, w: big ? 42 : 34, h: big ? 36 : 30, hp: big ? 30 : 12, big, shell: ['can', 'cup', 'turban', 'moon'][(r() * 4) | 0] });
+  };
 
-  const x0 = 230 + (r() - 0.5) * 80, x1 = n <= 2 ? 950 : n <= 5 ? 1150 : 1370 + (r() - 0.5) * 100;
-  const targets = [];
-  let throws;
-  if (smash) {
-    // Targets stand in pairs, close enough that one good throw (or a keg) takes both.
-    const count = 3 + w + (p > 10 ? 1 : 0), pairs = Math.ceil(count / 2), span = guard ? 660 : 880;
-    const cx = Array.from({ length: pairs }, (_, k) => 560 + (k + 0.5) * (span / pairs) + (r() - 0.5) * 60 - 31);
-    for (let i = 0; i < count; i++)
-      targets.push({ x: Math.round(cx[i >> 1] + (i % 2) * 62), kind: n > 60 && i === 0 ? 'chest' : n > 20 && i % 4 === 1 ? 'keg' : 'auto' });
-    throws = Math.ceil(count * 0.75) + 2 + (guard ? 1 : 0) + (n > 60 ? 2 : 0);
+  let foe = null, throws, right;
+  if (boss) {
+    const [name, shell, line, perks] = BOSSES[n / 10 - 1], bx = px + 560;
+    foe = {
+      name, shell, line, ...perks, size: 1.4, rage: true,
+      hp: Math.round(((45 + 75 * t) * 1.35) / 5) * 5,
+      cpu: clamp(0.16 + 0.62 * t, 0.05, 0.85), atk: (0.55 + 0.33 * t) * (n > 80 ? 0.5 : 0.68),
+    };
+    // A wall in front of the boss, and a keg behind it for anyone who can lob.
+    const m = () => (r() < 0.2 + 0.4 * t ? 'stone' : 'wood');
+    for (let i = 0; i < 3; i++) add(bx - 96, [m(), 0, i * 34, 34, 34]);
+    for (let i = 0; i < 2; i++) add(bx - 132, [m(), 0, i * 34, 34, 34]);
+    if (n > 10) add(bx + 78, ['keg', 0, 0, 26, 34]);
+    right = bx + 110;
+    throws = Math.ceil(foe.hp / (foe.armor || 1) / (13 + 5 * t)) + 4;
   } else {
-    throws = Math.ceil(foe.hp / (foe.armor || 1) / (13 + 5 * t)) + (boss ? 4 : hard ? 1 : 2);
+    const kinds = ['tower', 'hut', 'pile', 'bridge', 'bunker'].slice(0, n <= 2 ? 1 : n < 6 ? 2 : n < 14 ? 3 : n < 24 ? 4 : 5);
+    const count = n <= 3 ? 1 : n <= 30 && !hard ? 2 : 3;
+    let x = px + 330 + r() * 50;
+    for (let i = 0; i < count; i++) {
+      const kind = n === 1 ? 'tower' : n === 2 ? 'hut' : kinds[(r() * kinds.length) | 0];
+      const m = r() < 0.18 * w + (hard ? 0.1 : 0) ? 'stone' : r() < 0.25 ? 'glass' : 'wood';
+      const k = easy ? 1 : 1 + Math.min(2, (r() * (1.2 + t * 2.4)) | 0);
+      const cx = x + WIDTH[kind] / 2;
+      for (const piece of PLANS[kind](m, k, r() < 0.3 ? 'glass' : m)) add(cx, piece);
+      x += WIDTH[kind];
+      if (n > 20 && r() < 0.35) { add(x + 24, ['keg', 0, 0, 26, 34]); x += 40; }
+      x += 46;
+    }
+    right = x - 46;
+    const crabs = blocks.filter((b) => b.kind === 'crab').length;
+    throws = Math.max(3, Math.ceil(crabs * 0.8) + (hard ? 1 : 2));
   }
+  const left = Math.min(...blocks.map((b) => b.x - b.w / 2));
+  for (const b of blocks) b.x = Math.round(b.x);
 
   return {
     n, world: w, cove: world.cove, seed: n * 7919 + 13,
-    goal: smash ? 'smash' : 'duel', kind: boss ? 'boss' : smash ? 'smash' : hard ? 'hard' : 'duel',
-    throws, star: [Math.max(1, Math.ceil(throws * 0.2)), Math.max(2, Math.ceil(throws * 0.4))],
+    goal: boss ? 'duel' : 'raid', kind: boss ? 'boss' : hard ? 'hard' : 'raid',
+    throws, star: [1, Math.max(2, Math.ceil(throws * 0.4))],
     tide, tag, unlock: UNLOCKS[n] || null,
-    pool: UNLOCKS[n] ? [UNLOCKS[n]] : unlocked, foePool: unlocked.filter((k) => k !== 'castle'),
-    spawn: foe ? [x0, x1] : [x0], targets, foe,
+    // Water finds are no use alone against a fort on dry sand, so they come with the rest.
+    pool: UNLOCKS[n] && !['eel', 'fish'].includes(UNLOCKS[n]) ? [UNLOCKS[n]] : unlocked, foePool: unlocked,
+    spawn: foe ? [px, px + 560] : [px], foe, blocks,
+    count: blocks.filter((b) => b.kind === 'crab').length,
+    pad: [left - 60, right + 60],          // the sandbank the fort stands on
+    frame: [px - 120, right + 120],        // what the camera must show
   };
 }
 
@@ -83,5 +120,5 @@ export const levelPlayers = (L, shell, cpu = null) => [{ name: 'You', shell, hp:
 
 export function goalText(L) {
   if (L.goal === 'duel') return `Crack ${L.foe.name}’s shell in ${L.throws} throws.`;
-  return `Smash all ${L.targets.length} targets in ${L.throws} throws${L.foe ? `, while ${L.foe.name} throws back` : ''}.`;
+  return L.count === 1 ? `Knock out the squatter in ${L.throws} throws.` : `Knock out all ${L.count} squatters in ${L.throws} throws.`;
 }

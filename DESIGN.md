@@ -6,12 +6,12 @@ What the best free-to-play level games do, and how High Tide Grudge uses each id
 
 | Lesson, and who does it well | In this game |
 |---|---|
-| **Short levels with one clear goal** (Angry Birds, Candy Crush) | Every level is "crack this shell" or "smash these targets" in a set number of throws. One to three minutes. |
+| **Short levels with one clear goal** (Angry Birds, Candy Crush) | Every level is "evict these squatters" or "crack this boss" in a set number of throws. About a minute: there is no rival turn to wait for outside boss levels, flight runs at 1.3× speed, and holding a finger down runs it at 3×. |
 | **A move limit creates the near miss** (Candy Crush, Royal Match) | The throw limit. Running out with the rival on 10 shell is what makes a player want three more throws. |
 | **Teach one thing at a time** (Mario, Angry Birds) | 12 finds unlock one by one over 66 levels. The level that unlocks a find puts only that find in your hand. |
-| **A rhythm players can feel** (Candy Crush episodes) | Each world of 20 repeats: breather, target levels at 4 and 8, hard at 7, mid boss at 10, breather, targets at 14 and 18, hard at 16, world boss at 20. |
+| **A rhythm players can feel** (Candy Crush episodes) | Each world of 20 repeats: breather at 1, hard at 7, mid boss at 10, breather at 11, hard at 16, world boss at 20. |
 | **Sawtooth difficulty, not a ramp** (Royal Match) | Rival skill, shell and damage climb across all 100 levels, but hard levels and bosses spike above the line and the level after each boss drops below it. |
-| **Variety from mixing a few rules** (Peggle, Worms) | Five coves, seeded terrain, three tide twists (spring tide, ebb, rip current), four target types including kegs that chain, and ten bosses with perks. |
+| **Variety from mixing a few rules** (Peggle, Worms) | Five coves, seeded terrain, three tide twists (spring tide, ebb, rip current), five fort plans in wood, stone and glass with kegs that chain, and ten bosses with perks. Falling blocks crush what they land on, and breaking four things with one throw wins the throw back (Angry Birds, Boom Blox). |
 | **Three stars for mastery** (Angry Birds) | Stars come from throws left over, so finished levels are worth replaying. |
 
 ## Retention and money (`js/meta.js`, `js/screens.js`)
@@ -21,8 +21,8 @@ What the best free-to-play level games do, and how High Tide Grudge uses each id
 | **A map that shows the journey** (Candy Crush Saga) | Scrolling map of all 100 levels, with stars, worlds and bosses in view. |
 | **Lives pace the session and give losing a cost** | Five hearts. A loss costs one. One returns every 25 minutes, or refill for 120 pearls. Wins are free, so a player on a roll never stops. |
 | **Sell the continue, at the moment of the near miss** | Out of throws: 3 more for 60 pearls. Shell cracked: revive for 60. The price rises to 100, then 160, within one level. The screen shows how close the player was. |
-| **A win streak that is painful to lose** (Royal Match) | 1, 2 and 3 wins in a row start the next level with a free Spyglass, Bubble and Power conch. A loss resets it, and the lose screen says so. |
-| **Boosters as the everyday sink** | Spyglass, Power conch, Second wind, Bubble. Won from chests and daily gifts, sold three for 90 pearls. |
+| **A win streak that is painful to lose** (Royal Match) | 1, 2 and 3 wins in a row start the next level with a free Spyglass, a Power conch and an extra throw. A loss resets it, and the lose screen says so. |
+| **Boosters as the everyday sink** | Spyglass, Power conch, Second wind, Tremor. Won from chests and daily gifts, sold three for 90 pearls. |
 | **Always one more bar to fill** | Throws left, stars per world, a star chest every 12 stars, league rank. |
 | **A reason to come back tomorrow** | Seven-day daily gift that restarts if a day is missed. Weekly league with pearl prizes. |
 | **One hard currency, simple packs** | Pearls, from $1.99 to $39.99, and a one-time starter bundle. |
@@ -36,7 +36,7 @@ What the best free-to-play level games do, and how High Tide Grudge uses each id
 
 ## Tuning
 
-`node tools/balance.js <from> <to> [skill] [tries]` plays levels with a bot and prints win rate, throws to spare and stars. A bot at skill 0.8 three-stars most of world one, wins about two in three by world four, and rarely beats level 100. Real players will differ, so tune from `track()` data once people are playing: the usual target is that most levels are won on the first or second try and hard levels take three to five.
+`node tools/balance.js <from> <to> [skill] [tries]` plays levels with a bot and prints win rate, throws to spare and stars. A bot at skill 0.6 wins 175 of 200 runs across the campaign; a bot at 0.85 wins level 100 about half the time. Real players will differ, so tune from `track()` data once people are playing: the usual target is that most levels are won on the first or second try and hard levels take three to five.
 
 ## Lines this design does not cross
 

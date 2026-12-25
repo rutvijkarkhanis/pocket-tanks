@@ -1,34 +1,44 @@
 import { clamp, rad } from './util.js';
 import { W } from './terrain.js';
-import { ITEMS } from './items.js';
+import { ITEMS, BLOCKS } from './items.js';
 
 export const DT = 1 / 60;
 export const REACH = 130;       // how far a crab may scuttle each turn
 export const CRAB_R = 25;       // hit circle, centred 20 above the feet
-export const TARGET_R = 18;     // targets: hit circle centred 16 above their base
 const G = 420;
 const DRAG = 1.15;              // water resistance on thrown things
 const CURRENT = 190;            // push of a full-strength current
 const SKIP_SLOPE = Math.tan(rad(30));
 const SKIP_SPEED = 240;
+const HARD_LANDING = 120;       // blocks landing faster than this do damage
+
+const overlap = (a, b) => Math.abs(a.x - b.x) < (a.w + b.w) / 2 - 0.01 && Math.abs(a.y - b.y) < (a.h + b.h) / 2 - 0.01;
+/** Distance from a point to the surface of a block (0 inside it). */
+const reach = (x, y, b) => Math.hypot(Math.max(Math.abs(x - b.x) - b.w / 2, 0), Math.max(Math.abs(y - b.y) - b.h / 2, 0));
 
 /**
  * The physical state of a level. No drawing, no turns, no randomness: the same
  * throw always lands in the same place, so the CPU can plan on a clone of it.
  * Things worth seeing or hearing are pushed to `events`.
+ *
+ * Blocks are upright boxes { kind, x, y, w, h, vx, vy, hp, goal, sleep } with x, y at
+ * the centre. They stack, fall when their support goes, tip off ledges and crush
+ * what they land on. They do not rotate, which keeps the physics small and exact.
  */
 export class World {
   constructor(terrain, crabs) {
     this.terrain = terrain;
     this.crabs = crabs;
-    this.targets = [];        // { kind, x, y, hp }
+    this.blocks = [];
     this.water = 700;
     this.current = 0;
     this.amp = 1;             // strength of the throw in flight (Power conch)
+    this.thrower = 0;
     this.shots = [];
     this.pending = [];
     this.events = [];
-    this.lite = false;        // clones skip slumping and crab movement
+    this.lite = false;        // clones: no events, slumping or crab movement
+    this.rigid = true;        // simulate falling blocks (cheap clones leave them standing)
     this.tally();
   }
 
@@ -36,26 +46,35 @@ export class World {
   tally() {
     this.dealt = [0, 0];       // damage taken by each crab
     this.nearest = [1e9, 1e9]; // closest blast to each crab
-    this.broke = 0;            // targets destroyed
-    this.tdealt = 0;           // damage done to targets
-    this.tnear = 1e9;          // closest blast to any target
+    this.broke = 0;            // blocks destroyed, of any kind
+    this.kos = 0;              // squatters knocked out
+    this.tdealt = 0;           // damage done to squatters
+    this.tnear = 1e9;          // closest blast to a squatter
   }
 
-  clone() {
+  /** full: also simulate falling blocks, which costs more. */
+  clone(full = false) {
     const w = new World(this.terrain.clone(), this.crabs.map((c) => ({ ...c })));
-    w.targets = this.targets.map((t) => ({ ...t }));
+    w.blocks = this.blocks.map((b) => ({ ...b }));
     w.water = this.water;
     w.current = this.current;
     w.lite = true;
+    w.rigid = full;
     return w;
   }
 
   emit(type, data) { if (!this.lite) this.events.push({ type, ...data }); }
   submerged(c) { return c.y - 22 > this.water; }
+  get left() { let n = 0; for (const b of this.blocks) if (b.goal) n++; return n; }
+  get restless() { return this.rigid && this.blocks.some((b) => !b.sleep); }
+  get busy() { return this.shots.length > 0 || this.pending.length > 0; }
+  get still() { return !this.busy && !this.restless && !this.terrain.moving && !this.crabs.some((c) => c.air); }
+  wake() { for (const b of this.blocks) { b.sleep = false; b.calm = 0; } }
 
   throwItem(i, kind, angle, power, amp = 1) {
     this.tally();
     this.amp = amp;
+    this.thrower = i;
     const c = this.crabs[i], a = rad(angle), v = 150 + power * 7.8, k = c.size || 1;
     this.emit('throw', { kind, who: i });
     if (ITEMS[kind].self) {
@@ -71,13 +90,15 @@ export class World {
     this.shots.push({ kind, owner, x, y, vx, vy, age: 0, skips: 0, mode: 'fly', fuse: ITEMS[kind].fuse ?? Infinity, wet: y > this.water, dir: Math.sign(vx) || 1 });
   }
 
-  get busy() { return this.shots.length > 0 || this.pending.length > 0; }
+  /** The Tremor booster: jolt and chip everything that is built. */
+  quake() {
+    this.tally();
+    this.emit('quake', {});
+    [...this.blocks].forEach((b, i) => { b.vx += i % 2 ? 40 : -40; b.vy = -60; this.crack(b, b.goal ? 4 : 6); });
+    this.wake();
+  }
 
   step(dt = DT) {
-    for (const t of this.targets) {
-      const floor = this.terrain.at(t.x);
-      t.y = t.kind === 'buoy' ? Math.min(this.water + 6, floor) : floor;
-    }
     for (const p of this.pending) p.t -= dt;
     const due = this.pending.filter((p) => p.t <= 0);
     if (due.length) {
@@ -90,8 +111,9 @@ export class World {
     const live = this.shots;
     this.shots = [];
     for (const s of live) if (this.stepShot(s, dt)) this.shots.push(s);
+    if (this.rigid) this.stepBlocks(dt);
     if (this.lite) return;
-    if (this.terrain.moving) for (let i = 0; i < 3; i++) this.terrain.slump();
+    if (this.terrain.moving) { for (let i = 0; i < 3; i++) this.terrain.slump(); this.wake(); }
     for (const c of this.crabs) this.stepCrab(c, dt);
   }
 
@@ -155,8 +177,7 @@ export class World {
       if (i === s.owner && s.age < 0.35) continue;
       if (Math.hypot(s.x - c.x, s.y - (c.y - 20 * k)) < CRAB_R * k + size) return this.impact(s, true);
     }
-    for (const t of this.targets)
-      if (Math.hypot(s.x - t.x, s.y - (t.y - 16)) < TARGET_R + size) return this.impact(s, true);
+    for (const b of this.blocks) if (reach(s.x, s.y, b) < size) return this.impact(s, true);
     if (s.mode !== 'drill' && s.y >= this.terrain.at(s.x)) return this.impact(s, false);
     return s.x > -300 && s.x < W + 300 && s.age < 12;
   }
@@ -204,13 +225,14 @@ export class World {
           this.crabs.forEach((c, i) => {
             if (c.y > this.water + 4 && Math.abs(c.x - s.x) < 330) this.hurt(i, 26);
           });
-          for (const t of [...this.targets])
-            if (t.y > this.water + 4 && Math.abs(t.x - s.x) < 330) this.crack(t, 26, s.owner);
+          for (const b of [...this.blocks])
+            if (b.y + b.h / 2 > this.water + 4 && Math.abs(b.x - s.x) < 330) this.crack(b, b.goal ? 26 : 8);
         }
         return false;
       }
       case 'castle':
         this.terrain.pile(s.x, it.r, 88);
+        this.wake();
         this.emit('castle', { x: s.x, y: this.terrain.at(s.x) });
         return false;
       default: return this.burst(s);
@@ -237,24 +259,103 @@ export class World {
       c.vy += Math.min(0, (dy / l) * push) - push * 0.45;
       c.air = true;
     });
-    for (const t of [...this.targets]) {
-      const d = Math.max(0, Math.hypot(t.x - x, t.y - 16 - y) - TARGET_R);
-      this.tnear = Math.min(this.tnear, d);
-      if (d < r) this.crack(t, dmg * (1 - (d / r) ** 1.5), s.owner);
+    for (const b of [...this.blocks]) {
+      if (b.hp <= 0) continue;
+      const d = reach(x, y, b);
+      if (b.goal) this.tnear = Math.min(this.tnear, d);
+      if (d >= r) continue;
+      const f = 1 - (d / r) ** 1.5, dx = b.x - x, dy = b.y - y, l = Math.hypot(dx, dy) || 1, push = (it.knock * f) / BLOCKS[b.kind].mass;
+      b.vx += (dx / l) * push;
+      b.vy += Math.min(0, (dy / l) * push) - push * 0.3;
+      this.crack(b, dmg * f * (it.vs?.[b.kind] ?? 1));
     }
+    this.wake();
   }
 
-  /** Damage a target; kegs blow up when they break. */
-  crack(t, n, owner) {
+  /** Damage a block. Kegs blow up when they break. */
+  crack(b, n) {
     n = Math.round(n);
-    if (n < 1 || t.hp <= 0) return;
-    this.tdealt += Math.min(n, t.hp);
-    t.hp -= n;
-    if (t.hp > 0) return this.emit('thud', { x: t.x, y: t.y });
-    this.targets = this.targets.filter((o) => o !== t);
+    if (n < 1 || b.hp <= 0) return;
+    if (b.goal) this.tdealt += Math.min(n, b.hp);
+    b.hp -= n;
+    if (b.hp > 0) return;
+    this.blocks = this.blocks.filter((o) => o !== b);
     this.broke++;
-    this.emit('break', { x: t.x, y: t.y - 16, kind: t.kind });
-    if (t.kind === 'keg') this.blast({ kind: 'keg', owner, skips: 0, wet: true }, t.x, t.y - 16);
+    if (b.goal) this.kos++;
+    this.emit('break', { x: b.x, y: b.y, kind: b.kind, goal: !!b.goal, w: b.w });
+    this.wake();
+    if (b.kind === 'keg') this.blast({ kind: 'keg', owner: this.thrower, skips: 0, wet: true }, b.x, b.y);
+  }
+
+  stepBlocks(dt) {
+    if (!this.blocks.some((b) => !b.sleep)) return;
+    const bs = this.blocks.slice().sort((a, b) => b.y + b.h / 2 - (a.y + a.h / 2)); // lowest first, so stacks settle upward
+    for (const b of bs) {
+      if (b.sleep || b.hp <= 0) continue;
+      const m = BLOCKS[b.kind].mass, wet = b.y > this.water;
+      b.vy += G * (wet ? 0.5 : 1) * dt;
+      if (wet) { const k = Math.exp(-2 * dt); b.vx *= k; b.vy *= k; }
+
+      if (b.vx) { // sideways: stopped by steep ground and by other blocks, which it shoves
+        b.x += b.vx * dt;
+        const dir = Math.sign(b.vx), edge = b.x + (dir * b.w) / 2;
+        if (edge < 20 || edge > W - 20 || this.terrain.at(edge) < b.y + b.h / 2 - 12) { b.x -= b.vx * dt; b.vx = 0; }
+        else for (const o of bs) if (o !== b && o.hp > 0 && overlap(b, o)) {
+          b.x = o.x - dir * ((o.w + b.w) / 2);
+          o.vx += (b.vx * 0.6 * m) / BLOCKS[o.kind].mass; o.sleep = false; o.calm = 0;
+          const v = Math.abs(b.vx);
+          b.vx *= -0.15;
+          if (v > HARD_LANDING) { this.crack(o, ((v - HARD_LANDING) / 8) * m); this.crack(b, (v - HARD_LANDING) / 14); }
+          break;
+        }
+      }
+      if (b.hp <= 0) continue;
+
+      const v = b.vy; // down: lands on the ground or on the block below
+      b.y += v * dt;
+      let ground = false, under = null;
+      const floor = Math.min(this.terrain.at(b.x - b.w / 2 + 2), this.terrain.at(b.x), this.terrain.at(b.x + b.w / 2 - 2));
+      if (b.y + b.h / 2 >= floor) { b.y = floor - b.h / 2; ground = true; }
+      for (const o of bs) if (o !== b && o.hp > 0 && overlap(b, o)) {
+        const px = (o.w + b.w) / 2 - Math.abs(b.x - o.x), py = (o.h + b.h) / 2 - Math.abs(b.y - o.y);
+        if (py > px) b.x += Math.sign(b.x - o.x || 1) * px;
+        else if (b.y < o.y) { b.y = o.y - (o.h + b.h) / 2; under = o; }
+        else if (b.vy < 0) { b.y = o.y + (o.h + b.h) / 2; b.vy = 0; }
+      }
+      if (!ground && !under) { b.calm = 0; continue; }
+
+      b.vy = 0;
+      if (v > HARD_LANDING) {
+        this.emit('thud', { x: b.x, y: b.y });
+        if (under) this.crack(under, ((v - HARD_LANDING) / 8) * m);
+        this.crack(b, (v - HARD_LANDING) / 14);
+        if (b.hp <= 0) continue;
+      }
+      // A block is steady only if its middle is over what holds it up; otherwise it tips off.
+      let lo = 1e9, hi = -1e9;
+      if (!ground) for (const o of bs)
+        if (o !== b && o.hp > 0 && Math.abs(b.y + b.h / 2 - (o.y - o.h / 2)) < 1 && Math.abs(b.x - o.x) < (b.w + o.w) / 2) {
+          lo = Math.min(lo, o.x - o.w / 2); hi = Math.max(hi, o.x + o.w / 2);
+        }
+      if (!ground && (b.x < lo || b.x > hi)) { b.vx += (b.x < lo ? -1 : 1) * 500 * dt; b.calm = 0; }
+      else {
+        b.vx *= 0.88;
+        if (Math.abs(b.vx) >= 6) b.calm = 0;
+        else { b.vx = 0; if (++b.calm > 12) b.sleep = true; }
+      }
+    }
+
+    // Blocks that fall on a rival crab hurt it, then slide off.
+    this.crabs.forEach((c, i) => {
+      if (c.hp <= 0) return;
+      const k = c.size || 1;
+      for (const b of this.blocks) {
+        if (b.sleep || reach(c.x, c.y - 20 * k, b) >= CRAB_R * k * 0.8) continue;
+        const v = Math.hypot(b.vx, b.vy), dir = Math.sign(b.x - c.x) || 1;
+        if (v > HARD_LANDING) this.hurt(i, ((v - HARD_LANDING) / 9) * BLOCKS[b.kind].mass);
+        b.x += dir * 4; b.vx = dir * 90; b.vy = Math.min(b.vy, -40);
+      }
+    });
   }
 
   hurt(i, n, skips = 0) {
@@ -264,7 +365,6 @@ export class World {
     if (this.submerged(c)) n *= 0.75;
     n = Math.round(n);
     if (n < 1) return;
-    if (c.bubble) { c.bubble = false; this.emit('pop', { x: c.x, y: c.y - 30 }); return; }
     c.hp = Math.max(0, c.hp - n);
     this.dealt[i] += n;
     this.emit('hurt', { who: i, n, skips, x: c.x, y: c.y - 50 * (c.size || 1) });
@@ -300,6 +400,4 @@ export class World {
     c.energy -= went;
     return went;
   }
-
-  get still() { return !this.busy && !this.terrain.moving && !this.crabs.some((c) => c.air); }
 }

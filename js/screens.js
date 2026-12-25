@@ -2,7 +2,7 @@
 import { SHELLS, ITEMS, BOOSTS } from './items.js';
 import { COVES } from './terrain.js';
 import { LEVELS, WORLDS, goalText } from './levels.js';
-import { drawCrab, drawItem, drawBoost, drawTarget } from './art.js';
+import { drawCrab, drawItem, drawBoost, drawBlock } from './art.js';
 import { play } from './audio.js';
 import * as meta from './meta.js';
 
@@ -93,7 +93,7 @@ function node(L, x) {
   const s = save.stars[L.n] || 0, locked = L.n > save.level, boss = L.kind === 'boss';
   const b = el('button', {
     class: `node ${L.kind}`, style: `--x:${x.toFixed(3)}`,
-    'aria-label': `Level ${L.n}${boss ? ', boss' : L.kind === 'smash' ? ', targets' : L.kind === 'hard' ? ', hard' : ''}${locked ? ', locked' : s ? `, ${s} of 3 stars` : ''}`,
+    'aria-label': `Level ${L.n}${boss ? ', boss' : L.kind === 'hard' ? ', hard' : ''}${locked ? ', locked' : s ? `, ${s} of 3 stars` : ''}`,
     onclick: () => { play('tap'); intro(L.n); },
   }, el('b', {}, boss ? `Boss ${L.n}` : String(L.n)), s ? starRow(s) : null);
   b.disabled = locked;
@@ -118,16 +118,17 @@ export function map() {
 }
 
 // ---- level intro --------------------------------------------------------------------
-const STREAK = ['', 'a free Spyglass', 'a free Spyglass and Bubble', 'a free Spyglass, Bubble and Power conch'];
+const STREAK = ['', 'a free Spyglass', 'a free Spyglass and Power conch', 'a free Spyglass, a Power conch and an extra throw'];
 export function intro(n) {
   const L = LEVELS[n - 1], best = save.stars[n] || 0, s = Math.min(save.streak, 3);
-  const art = L.goal === 'duel' || L.foe
+  const hut = [['wood', -38, -26, 14, 52], ['wood', 38, -26, 14, 52], ['crab', 0, -15, 34, 30], [n > 5 ? 'glass' : 'wood', 0, -58, 106, 12], ['crab', 0, -79, 34, 30]];
+  const art = L.foe
     ? picture(240, 120, 1.5, (c) => { c.translate(-8, 36); c.scale(L.foe.size, L.foe.size); drawCrab(c, { shell: L.foe.shell, color: 1, angle: 140, health: 1, t: 0 }); })
-    : picture(240, 120, 1.7, (c) => ['crate', n > 20 ? 'keg' : 'buoy', n > 60 ? 'chest' : 'buoy'].forEach((k, i) => { c.save(); c.translate((i - 1) * 44, 22); drawTarget(c, k); c.restore(); }));
+    : picture(240, 120, 1.25, (c) => hut.forEach(([kind, x, y, w, h], i) => { c.save(); c.translate(x, y + 44); drawBlock(c, { kind, w, h, x: i, shell: i > 3 ? 'cup' : 'can' }); c.restore(); }));
   art.className = 'art';
   show('sheet',
     el('p', { class: 'note' }, `${WORLDS[L.world].name} · Level ${n}`),
-    el('h2', {}, L.kind === 'boss' ? L.foe.name : L.goal === 'smash' ? 'Target practice' : `${L.foe.name} wants a word`),
+    el('h2', {}, L.foe ? L.foe.name : L.count === 1 ? 'Evict the squatter' : 'Evict the squatters'),
     art,
     el('p', {}, goalText(L)),
     L.foe?.line && el('p', { class: 'note' }, L.foe.line),
@@ -151,7 +152,7 @@ export function win({ L, stars, reward }) {
     victor(save.shell, 0),
     starRow(stars, 'huge'),
     el('h2', {}, last ? 'The cove is yours' : ['', 'Scraped through', 'Nicely done', 'Perfect tide'][stars]),
-    el('p', {}, last ? 'Every rival has moved out.' : L.foe && L.goal === 'duel' ? `${L.foe.name} is looking for a new shell.` : 'Not a target left standing.'),
+    el('p', {}, last ? 'Every rival has moved out.' : L.foe ? `${L.foe.name} is looking for a new shell.` : 'Not a squatter left.'),
     el('ul', { class: 'rewards' },
       reward.pearls > 0 && el('li', {}, pearls(`+${reward.pearls} pearls`)),
       reward.chests.map((k) => el('li', {}, `Star chest opened: ${BOOSTS[k].name}`)),
@@ -167,9 +168,9 @@ export function win({ L, stars, reward }) {
 }
 
 export function fail({ L, game }) {
-  const ko = game.reason === 'ko', price = meta.carryOnPrice(game.continued), foe = game.world.crabs[1], left = game.world.targets.length;
-  const done = L.goal === 'smash' ? 1 - left / game.total : 1 - foe.hp / foe.max;
-  const near = L.goal === 'smash' ? `${left} of ${game.total} targets left.` : `${L.foe.name} had ${Math.ceil(foe.hp)} shell left.`;
+  const ko = game.reason === 'ko', price = meta.carryOnPrice(game.continued), foe = game.world.crabs[1], left = game.world.left;
+  const done = L.goal === 'raid' ? 1 - left / game.total : 1 - foe.hp / foe.max;
+  const near = L.goal === 'raid' ? (left === 1 ? 'Just one squatter left.' : `${left} of ${game.total} squatters left.`) : `${L.foe.name} had ${Math.ceil(foe.hp)} shell left.`;
   const carryOn = () => {
     if (!meta.spend(price, ko ? 'revive' : 'throws')) return shop(() => fail({ L, game }));
     play('coin'); close('fail'); api.resume();

@@ -1,11 +1,13 @@
 import { rng, clamp, lerp, smooth } from './util.js';
 import { Terrain } from './terrain.js';
 import { World, REACH, DT } from './world.js';
-import { HAND_ITEMS, ITEMS, TARGETS } from './items.js';
+import { HAND_ITEMS, ITEMS, BLOCKS } from './items.js';
 import { plan } from './ai.js';
 
 export const LOW = 760, HIGH = 560; // widest tide range, in world units
 const STORM_ROUND = 12;
+const TIDE_TIME = 0.6;        // seconds the water takes to move between turns
+const COMBO = 4;              // break this many things with one throw to win the throw back
 
 /**
  * Turns, hands and tides. Phases: aim, flight, settle, tide, over.
@@ -20,29 +22,35 @@ export class Game {
     this.players = players;
     this.level = level;
     const terrain = Terrain.make(cove, seed, !!level);
+    this.tideRule = level?.tide || { lo: LOW, hi: HIGH, cur: 1 };
+    let ground = 0;
+    if (level) { // sandbanks for the fort and the player, so neither starts under water
+      ground = terrain.flatten(level.pad[0], level.pad[1], this.tideRule.hi - 14);
+      terrain.flatten(level.spawn[0] - 55, level.spawn[0] + 55, this.tideRule.hi - 12);
+      terrain.settle();
+    }
     const crabs = players.map((p, i) => {
       const x = level ? level.spawn[i] : (i ? 1370 : 230) + (this.random() - 0.5) * 110;
       return {
         x, y: terrain.at(x), vx: 0, vy: 0, air: false, hp: p.hp, max: p.hp, shell: p.shell, energy: 0, angle: i ? 130 : 50, power: 60,
-        size: p.size || 1, atk: p.atk ?? 1, armor: p.armor ?? 1, regen: p.regen || 0, bubble: false,
+        size: p.size || 1, atk: p.atk ?? 1, armor: p.armor ?? 1, regen: p.regen || 0,
       };
     });
     this.world = new World(terrain, crabs);
-    this.tideRule = level?.tide || { lo: LOW, hi: HIGH, cur: 1 };
-    const mid = (this.tideRule.lo + this.tideRule.hi) / 2;
-    this.world.targets = (level?.targets || []).map((t) => {
-      const y = terrain.at(t.x), kind = t.kind === 'auto' ? (y > mid + 10 ? 'buoy' : 'crate') : t.kind;
-      return { kind, x: t.x, y, hp: TARGETS[kind].hp };
-    });
-    this.total = this.world.targets.length;
+    this.world.blocks = (level?.blocks || []).map((b) => ({
+      kind: b.kind, x: b.x, y: ground - b.b - b.h / 2, w: b.w, h: b.h, vx: 0, vy: 0, calm: 0, sleep: false,
+      hp: b.hp || BLOCKS[b.kind].hp, max: b.hp || BLOCKS[b.kind].hp, goal: b.kind === 'crab', big: b.big, shell: b.shell,
+    }));
+    this.total = this.world.left;
     this.goal = level?.goal || 'duel';
     this.throwsLeft = level ? level.throws : Infinity;
     this.continued = 0;
-    this.spy = this.amp = this.again = this.bonus = false; // boosters in play
+    this.spy = this.amp = this.again = this.bonus = this.free = false; // boosters in play
     this.pools = players.map((p, i) => (level ? (i ? level.foePool : level.pool) : HAND_ITEMS).filter((k) => p.cpu === null || k !== 'castle'));
     this.swing = this.random() * 6.28;
     this.tides = [];
     this.hands = players.map((p, i) => this.deal(i));
+    if (level?.unlock && !this.hands[0].includes(level.unlock)) this.hands[0][1] = level.unlock; // a new find is always in your first hand
     this.picked = players.map(() => 0);
     this.stats = players.map(() => ({ dealt: 0, best: 0, skips: 0 }));
     this.turn = -1;
@@ -50,7 +58,7 @@ export class Game {
     this.winner = null;
     this.reason = null;
     this.phase = 'tide';
-    this.time = 1.2;
+    this.time = TIDE_TIME;
     this.world.water = this.fromWater = this.tide(0).y;
   }
 
@@ -118,13 +126,15 @@ export class Game {
   }
 
   /** Is this booster switched on right now? */
-  has(k) { return k === 'bubble' ? this.world.crabs[0].bubble : k === 'power' ? this.amp : k === 'again' ? this.again || this.bonus : this.spy; }
+  has(k) { return k === 'power' ? this.amp : k === 'again' ? this.again || this.bonus : k === 'spy' ? this.spy : false; }
 
   /** Switch a booster on for player 0. Returns false if it already is. */
   use(k) {
     if (this.has(k)) return false;
-    if (k === 'bubble') this.world.crabs[0].bubble = true;
-    else if (k === 'power') this.amp = true;
+    if (k === 'quake') { // happens at once, then the turn carries on
+      this.world.quake();
+      this.free = true; this.phase = 'settle'; this.time = 0;
+    } else if (k === 'power') this.amp = true;
     else if (k === 'again') this.again = true;
     else this.spy = true;
     return true;
@@ -153,7 +163,7 @@ export class Game {
     const [a, b] = this.world.crabs;
     if (!this.level) return a.hp > 0 && b.hp > 0 ? null : { winner: a.hp > 0 ? 0 : b.hp > 0 ? 1 : -1 };
     if (a.hp <= 0) return { winner: 1, reason: 'ko' };
-    if (this.goal === 'smash' ? !this.world.targets.length : b.hp <= 0) return { winner: 0 };
+    if (this.goal === 'raid' ? !this.world.left : b.hp <= 0) return { winner: 0 };
     if (this.throwsLeft <= 0 && !this.again) return { winner: 1, reason: 'throws' };
     return null;
   }
@@ -195,11 +205,16 @@ export class Game {
     if (this.phase === 'aim' && this.players[this.active].cpu !== null) this.stepCpu(dt);
     w.step(dt);
     if (this.phase === 'flight' && !w.busy) { this.phase = 'settle'; this.time = 0; }
-    else if (this.phase === 'settle' && this.time > 0.7 && (w.still || this.time > 5)) {
+    else if (this.phase === 'settle' && this.time > 0.35 && (w.still || this.time > 4)) {
       const s = this.stats[this.active], n = w.dealt[1 - this.active] || 0;
       s.dealt += n;
       s.best = Math.max(s.best, n);
+      if (this.level && this.active === 0 && !this.free && w.broke >= COMBO) { // a big combo wins the throw back
+        this.throwsLeft++;
+        w.emit('combo', { n: w.broke });
+      }
       if (this.checkOver()) return;
+      if (this.free) { this.free = false; this.phase = 'aim'; this.time = 0; return; } // after a Tremor
       if (this.again && this.active === 0) { // Second wind: same crab, same tide
         this.again = false; this.bonus = true;
         this.phase = 'aim'; this.time = 0; this.plan = null;
@@ -211,17 +226,17 @@ export class Game {
       this.fromWater = w.water;
       w.emit('tide', { up: this.tide(this.turn + 1).y < w.water });
     } else if (this.phase === 'tide') {
-      w.water = lerp(this.fromWater, this.tide(this.turn + 1).y, smooth(this.time / 1.2));
-      if (this.time >= 1.2) this.beginTurn();
+      w.water = lerp(this.fromWater, this.tide(this.turn + 1).y, smooth(this.time / TIDE_TIME));
+      if (this.time >= TIDE_TIME) this.beginTurn();
     }
   }
 
   stepCpu(dt) {
     const i = this.active, c = this.me, p0 = this.players[i];
-    if (this.time < 0.7 || c.air) return;
+    if (this.time < 0.3 || c.air) return;
     if (!this.plan) {
       const skill = p0.cpu + (p0.rage && c.hp < c.max / 2 ? 0.15 : 0);
-      this.plan = plan(this.world, i, this.hands[i], skill, this.random, i === 0 && this.goal === 'smash');
+      this.plan = plan(this.world, i, this.hands[i], skill, this.random, i === 0 && this.goal === 'raid');
       this.planAt = this.time;
     }
     const p = this.plan;
@@ -231,9 +246,9 @@ export class Game {
       p.moveTo = null;
     }
     this.picked[i] = Math.max(0, this.hands[i].indexOf(p.kind));
-    const k = 1 - Math.exp(-6 * dt);
+    const k = 1 - Math.exp(-10 * dt);
     c.angle += (p.angle - c.angle) * k;
     c.power += (p.power - c.power) * k;
-    if (this.time - this.planAt > 1.3) { c.angle = p.angle; c.power = p.power; this.throwNow(); }
+    if (this.time - this.planAt > 0.7) { c.angle = p.angle; c.power = p.power; this.throwNow(); }
   }
 }
