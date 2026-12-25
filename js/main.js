@@ -202,7 +202,7 @@ addEventListener('keydown', (e) => {
 });
 addEventListener('keyup', (e) => { fine = e.shiftKey; held.delete(e.key.toLowerCase()); });
 addEventListener('blur', () => { held.clear(); walking = 0; });
-addEventListener('pointerdown', wake);
+for (const type of ['pointerdown', 'pointerup', 'touchend', 'click']) addEventListener(type, wake); // iPhones only allow sound once a touch ends
 
 function steer(dt) {
   if (!game.human) return;

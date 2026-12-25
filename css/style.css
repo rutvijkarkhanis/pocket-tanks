@@ -290,3 +290,4 @@ dialog .pair { margin-top: 16px; }
 
 #view { touch-action: none; }
 body { user-select: none; -webkit-user-select: none; }
+body { -webkit-touch-callout: none; }

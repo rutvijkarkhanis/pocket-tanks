@@ -13,7 +13,7 @@ export function wake() {
       for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
       surf();
     }
-    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    if (ctx.state !== 'running') ctx.resume().catch(() => {});
   } catch { ctx = null; }
 }
 export function setMuted(m) { muted = m; if (out) out.gain.value = m ? 0 : 0.5; }

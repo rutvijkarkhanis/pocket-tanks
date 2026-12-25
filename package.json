@@ -10,12 +10,14 @@
     "www": "node tools/www.js",
     "android:sync": "npm run www && cap sync android",
     "android:apk": "npm run android:sync && cd android && ./gradlew assembleDebug",
-    "android:open": "cap open android"
+    "android:open": "cap open android",
+    "ios:sync": "npm run www && cap sync ios"
   },
   "dependencies": {
     "@capacitor/android": "^8.7.2",
     "@capacitor/app": "^8.1.3",
-    "@capacitor/core": "^8.7.2"
+    "@capacitor/core": "^8.7.2",
+    "@capacitor/ios": "^8.7.2"
   },
   "devDependencies": {
     "@capacitor/cli": "^8.7.2"

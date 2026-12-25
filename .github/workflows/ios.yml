@@ -1,0 +1,41 @@
+# Builds the iPhone app on a GitHub Mac, so no Mac or Xcode is needed.
+# The .ipa is unsigned: a tool such as Sideloadly signs it with your Apple ID when installing.
+name: iPhone app
+on:
+  workflow_dispatch:
+  push:
+    paths: ['ios/**', '.github/workflows/ios.yml']
+permissions:
+  contents: read
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: npm run ios:sync
+      - name: Build
+        working-directory: ios/App
+        run: |
+          xcodebuild -version
+          xcodebuild -project App.xcodeproj -scheme App -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+      - name: Package
+        run: |
+          mkdir Payload
+          cp -R ios/App/build/Build/Products/Release-iphoneos/App.app Payload/
+          test -f Payload/App.app/public/index.html
+          zip -qry high-tide-grudge.ipa Payload
+          ls -la high-tide-grudge.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: high-tide-grudge-ipa
+          path: high-tide-grudge.ipa
+          if-no-files-found: error
