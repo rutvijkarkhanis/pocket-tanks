@@ -277,7 +277,7 @@ dialog .pair { margin-top: 16px; }
   #corner #how { display: none; }
   .menu #corner #how { display: block; }
   #banner { top: 172px; max-width: calc(100vw - 16px); font-size: 15px; }
-  #menu { inset: 20dvh 0 0; border-radius: 22px 22px 0 0; overflow: hidden; }
+  #menu { inset: 20dvh 0 0; width: auto; border-radius: 22px 22px 0 0; overflow: hidden; }
   .menu #view { height: 24dvh; }
   #menu > header { padding: 12px 14px 8px; }
   #menu > footer { padding: 8px 14px 12px; }

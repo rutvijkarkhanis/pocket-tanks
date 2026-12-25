@@ -53,6 +53,14 @@ This is a debug build, for installing on your own phones. Before Google Play it 
 - a release keystore and a signed app bundle (`./gradlew bundleRelease`)
 - Google Play Billing wired to `pay.charge` in `js/meta.js` for the pearl packs
 
+## iPhone
+
+**Home screen, no computer needed.** Serve the repo with GitHub Pages (Settings → Pages → Deploy from a branch → this branch, `/ (root)`), open the address in Safari, then Share → Add to Home Screen. Pages needs the repo to be public, or a paid GitHub plan.
+
+**Native app, no Mac needed.** `.github/workflows/ios.yml` builds the Capacitor project in `ios/` on a GitHub Mac whenever the game changes. Download `high-tide-grudge-ipa` from the run in the Actions tab, unzip it, and install the `.ipa` from a Windows PC or Mac with a tool such as Sideloadly, which signs it with your Apple ID. With a free Apple ID the app stops after 7 days and has to be installed again. The Apple Developer Program ($99 a year) removes that and adds TestFlight and the App Store.
+
+The game has been played in WebKit (Safari's engine) on Linux, and the app builds. Neither has been run on a physical iPhone.
+
 ## Controls
 
 | | Mouse or touch | Keys |
