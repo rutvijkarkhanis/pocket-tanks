@@ -21,6 +21,7 @@ export const ITEMS = {
   arm:   { r: 36, dmg: 13, knock: 100, hit: 'blast', size: 6 },
   egg:   { r: 40, dmg: 13, knock: 90, hit: 'blast', size: 6 },
   pearl: { r: 36, dmg: 14, knock: 100, hit: 'blast', size: 5 },
+  keg:   { r: 86, dmg: 42, knock: 260, hit: 'blast', size: 6 },
 };
 export const HAND_ITEMS = Object.keys(ITEMS).filter((id) => ITEMS[id].weight);
 
@@ -30,3 +31,14 @@ export const SHELLS = {
   can:    { name: 'Tin can', tip: 'Scuttles 60% farther.' },
   cup:    { name: 'Teacup', tip: 'Mends 3 at the start of every turn.' },
 };
+
+// Boosters: bought or won, used by the player during a campaign level.
+export const BOOSTS = {
+  spy:    { name: 'Spyglass', tip: 'Shows the whole path of this throw.' },
+  power:  { name: 'Power conch', tip: 'This throw hits 60% harder and wider.' },
+  again:  { name: 'Second wind', tip: 'Throw twice this turn. The extra throw is free.' },
+  bubble: { name: 'Bubble', tip: 'Blocks the next hit on your shell.' },
+};
+
+// Things to smash in target levels. Buoys float with the tide; kegs blow up.
+export const TARGETS = { crate: { hp: 16 }, buoy: { hp: 16 }, keg: { hp: 8 }, chest: { hp: 45 } };

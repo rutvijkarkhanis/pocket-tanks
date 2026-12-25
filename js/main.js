@@ -1,55 +1,39 @@
 import { Game, LOW, HIGH } from './game.js';
 import { Renderer } from './render.js';
-import { ITEMS, SHELLS } from './items.js';
-import { COVES } from './terrain.js';
+import { ITEMS, SHELLS, BOOSTS } from './items.js';
 import { DT } from './world.js';
-import { drawCrab, drawItem, CRAB_COLORS } from './art.js';
+import { drawItem, drawBoost, CRAB_COLORS } from './art.js';
 import { play, setMuted, wake } from './audio.js';
 import { clamp } from './util.js';
+import { LEVELS, WORLDS, levelPlayers } from './levels.js';
+import * as meta from './meta.js';
+import * as screens from './screens.js';
 
+const { save } = meta;
+const { picture, radios } = screens;
 const $ = (id) => document.getElementById(id);
-const RIVALS = [
-  { name: 'Barnaby', short: 'Barnaby', shell: 'can', cove: 'bar', cpu: 0.15, hp: 80, line: 'Moved into your shell. Says it was empty.' },
-  { name: 'Duchess Brine', short: 'Brine', shell: 'cup', cove: 'shelf', cpu: 0.4, hp: 100, line: 'Told the whole reef you walk forwards.' },
-  { name: 'Old Scuttle', short: 'Scuttle', shell: 'turban', cove: 'reach', cpu: 0.58, hp: 100, line: 'Still angry about the sandwich.' },
-  { name: 'Captain Nip', short: 'Nip', shell: 'moon', cove: 'pool', cpu: 0.74, hp: 110, line: 'Skips stones for a living.' },
-  { name: 'Queen Undertow', short: 'Undertow', shell: 'turban', cove: 'reach', cpu: 0.88, hp: 130, line: 'Claims the tide works for her.' },
-];
-
-// ---- saved between visits ---------------------------------------------------
-const KEY = 'high-tide-grudge.v1';
-const save = { shell: 'moon', beaten: 0, muted: false };
-try {
-  const s = JSON.parse(localStorage.getItem(KEY)) || {};
-  if (s.shell in SHELLS) save.shell = s.shell;
-  if (Number.isInteger(s.beaten)) save.beaten = clamp(s.beaten, 0, RIVALS.length);
-  save.muted = s.muted === true;
-} catch { /* storage may be blocked */ }
-const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* fine without */ } };
 
 // ---- match ------------------------------------------------------------------
 const view = new Renderer($('view'));
-const ui = { aim: false, preview: [], attract: true };
-let game, match = null;            // match: how the current duel was set up, null on the menu
-let rival = Math.min(save.beaten, RIVALS.length - 1);
+const ui = { aim: false, preview: [], attract: true, spy: false };
+let game, match = null;            // match: how the current game was set up, null on the map
 let dragging = null, walking = 0, ended = false, shown = '';
-const newSeed = () => (Math.random() * 1e9) | 0;
 
 function begin(setup) {
-  const seed = newSeed();
-  game = new Game({ ...setup, seed });
+  const seed = setup.level ? setup.level.seed : (Math.random() * 1e9) | 0;
+  game = new Game({ cove: setup.cove, players: setup.players, level: setup.level || null, seed });
   view.reset(setup.cove, seed);
   dragging = null; walking = 0; ended = false; shown = '';
 }
-function attract() { // two CPU crabs keep the menu alive
+function toMap() { // two CPU crabs keep the map screen alive, in the world you have reached
   match = null; ui.attract = true;
-  const cove = Object.keys(COVES)[Math.floor(Math.random() * 4)], shells = Object.keys(SHELLS);
+  const shells = Object.keys(SHELLS), cove = WORLDS[LEVELS[save.level - 1].world].cove;
   begin({ cove, players: [0, 1].map((i) => ({ name: '', shell: i ? shells[Math.floor(Math.random() * 4)] : save.shell, hp: 100, cpu: 0.7 })) });
   $('top').hidden = $('controls').hidden = $('quit').hidden = true;
   $('menu').hidden = false;
   document.body.classList.add('menu');
   $('banner').classList.remove('show');
-  drawMenu();
+  screens.map();
 }
 function startMatch(setup) {
   match = setup; ui.attract = false;
@@ -57,107 +41,55 @@ function startMatch(setup) {
   $('menu').hidden = true;
   document.body.classList.remove('menu');
   $('top').hidden = $('controls').hidden = $('quit').hidden = false;
-  setup.players.forEach((p, i) => ($('plate' + i).querySelector('b').textContent = p.name));
+  $('boosts').hidden = $('throws').hidden = !setup.level;
 }
-const duelRival = () => {
-  const r = RIVALS[rival];
-  startMatch({ cove: r.cove, rival, players: [{ name: 'You', shell: save.shell, hp: 100, cpu: null }, { ...r }] });
-};
-
-// ---- small pictures -----------------------------------------------------------
-function picture(w, h, scale, paint) {
-  const c = document.createElement('canvas');
-  c.width = w * 2; c.height = h * 2;
-  const x = c.getContext('2d');
-  x.scale(2 * scale, 2 * scale); x.translate(w / 2 / scale, h / 2 / scale); paint(x);
-  return c;
+function startLevel(n) {
+  if (meta.hearts().n < 1) return screens.noHearts();
+  const L = LEVELS[n - 1];
+  startMatch({ level: L, cove: L.cove, players: levelPlayers(L, save.shell) });
+  // A win streak starts you with free boosters, which is what makes it hurt to lose.
+  if (save.streak >= 1) game.spy = true;
+  if (save.streak >= 2) game.world.crabs[0].bubble = true;
+  if (save.streak >= 3) game.amp = true;
+  meta.track('level_start', { n, streak: save.streak });
 }
-function radios(box, ids, picked, make, choose) {
-  box.replaceChildren(...ids.map((id) => {
-    const b = document.createElement('button');
-    b.type = 'button'; b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', id === picked);
-    make(b, id);
-    b.onclick = () => { play('tap'); choose(id); };
-    return b;
-  }));
-}
-function shellPicker(box, picked, color, choose) {
-  radios(box, Object.keys(SHELLS), picked, (b, id) => {
-    b.append(picture(78, 72, 0.92, (c) => { c.translate(4, 32); drawCrab(c, { shell: id, color, angle: 40, health: 1, t: 0 }); }), SHELLS[id].name);
-    b.title = SHELLS[id].tip;
-  }, choose);
-}
-
-// ---- menu ---------------------------------------------------------------------
-function drawMenu() {
-  shellPicker($('shells'), save.shell, 0, (id) => { save.shell = id; store(); game.world.crabs[0].shell = id; drawMenu(); });
-  $('shellTip').textContent = SHELLS[save.shell].tip;
-  const r = RIVALS[rival];
-  $('rivalName').textContent = r.name; $('rivalLine').textContent = r.line;
-  $('ladder').replaceChildren(...RIVALS.map((q, i) => {
-    const li = document.createElement('li'), b = document.createElement('button'), s = document.createElement('small');
-    b.disabled = i > save.beaten;
-    s.textContent = i < save.beaten ? 'Beaten' : i === save.beaten ? 'Next' : 'Locked';
-    b.append(q.short, s);
-    if (i === rival) b.setAttribute('aria-current', 'true');
-    b.onclick = () => { play('tap'); rival = i; drawMenu(); };
-    li.append(b); return li;
-  }));
-}
-const duo = { shell: 'turban', cove: 'bar' };
-function drawSetup() {
-  shellPicker($('shells2'), duo.shell, 1, (id) => { duo.shell = id; drawSetup(); });
-  radios($('coves'), Object.keys(COVES), duo.cove, (b, id) => {
-    const s = document.createElement('small'); s.textContent = COVES[id].tip; b.append(COVES[id].name, s);
-  }, (id) => { duo.cove = id; drawSetup(); });
-}
-$('play').onclick = duelRival;
-$('two').onclick = () => { drawSetup(); $('setup').showModal(); };
-$('setupBack').onclick = () => $('setup').close();
-$('setupGo').onclick = () => {
-  $('setup').close();
-  startMatch({ cove: duo.cove, players: [{ name: 'Red', shell: save.shell, hp: 100, cpu: null }, { name: 'Blue', shell: duo.shell, hp: 100, cpu: null }] });
-};
-$('how').onclick = () => $('help').showModal();
-$('helpClose').onclick = () => $('help').close();
-$('quit').onclick = attract;
-$('mute').onclick = () => { save.muted = !save.muted; store(); showMute(); };
-function showMute() { setMuted(save.muted); $('mute').setAttribute('aria-pressed', !save.muted); }
-
-// ---- result -------------------------------------------------------------------
 function finish() {
   ended = true;
-  const w = game.winner, [a, b] = match.players, solo = 'rival' in match, won = solo && w === 0;
-  if (won && match.rival === save.beaten) { save.beaten++; store(); }
-  const last = match.rival === RIVALS.length - 1;
-  $('resultTitle').textContent = w < 0 ? 'Both shells cracked' : solo ? (won ? (last ? 'The cove is yours' : 'Grudge settled') : `${b.name} wins`) : `${match.players[w].name} wins`;
-  $('resultLine').textContent = w < 0 ? 'Nobody gets the cove.' : won ? (last ? 'Every rival has moved out.' : `${b.name} is looking for a new shell.`) : solo ? 'Watch the tide chart and try again.' : 'The loser fetches the next shell.';
-  const rows = [['Damage dealt', 'dealt'], ['Best throw', 'best'], ['Most skips', 'skips']];
-  $('score').replaceChildren(...[[a.name, '', b.name], ...rows.map(([l, k]) => [game.stats[0][k], l, game.stats[1][k]])].flatMap((r) =>
-    r.map((t, i) => { const e = document.createElement(i === 1 ? 'dt' : 'dd'); e.textContent = t; return e; })));
-  $('again').textContent = won && !last ? `Next: ${RIVALS[match.rival + 1].name}` : 'Rematch';
-  const i = Math.max(0, w), c = $('victor').getContext('2d');
-  c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, 360, 240); c.translate(172, 215); c.scale(2.7, 2.7);
-  drawCrab(c, { shell: match.players[i].shell, color: i, angle: 68, health: w < 0 ? 0.1 : 1, t: 1, ko: w < 0, held: w < 0 ? null : 'starfish' });
-  $('result').showModal();
+  const L = match.level;
+  if (!L) return screens.versusResult(match, game);
+  if (game.winner === 0) {
+    const stars = game.stars();
+    screens.win({ L, stars, reward: meta.winLevel(L, stars) });
+  } else screens.fail({ L, game });
 }
-$('again').onclick = () => {
-  $('result').close();
-  if (!('rival' in match)) return startMatch(match);
-  if (game.winner === 0 && match.rival < RIVALS.length - 1) rival = match.rival + 1;
-  duelRival();
-};
-$('toMenu').onclick = () => { $('result').close(); rival = Math.min(save.beaten, RIVALS.length - 1); attract(); };
-$('result').addEventListener('cancel', (e) => { e.preventDefault(); $('toMenu').click(); });
+async function quit() {
+  if (!match) return;
+  if (match.level && !ended) {
+    const text = `You’ll lose a heart${save.streak ? ` and your ${save.streak}-win streak` : ''}.`;
+    if (!(await screens.ask('Leave this level?', text, 'Leave', 'Stay'))) return;
+    meta.loseLevel(match.level, 'quit');
+  }
+  toMap();
+}
+screens.init({
+  startLevel, toMap,
+  startVersus: (cove, shell) => startMatch({ cove, players: [{ name: 'Red', shell: save.shell, hp: 100, cpu: null }, { name: 'Blue', shell, hp: 100, cpu: null }] }),
+  rematch: () => startMatch(match),
+  resume: () => { meta.track('carry_on', { n: match.level.n, why: game.reason }); game.resume(); ended = false; shown = ''; },
+  giveUp: () => { meta.loseLevel(match.level, game.reason); toMap(); },
+  setShell: (id) => { if (!match) game.world.crabs[0].shell = id; },
+});
+$('quit').onclick = quit;
+$('mute').onclick = () => { save.muted = !save.muted; meta.store(); showMute(); };
+function showMute() { setMuted(save.muted); $('mute').setAttribute('aria-pressed', !save.muted); }
 
 // ---- in-game panels -------------------------------------------------------------
 function drawTide() {
-  const first = game.phase === 'aim' || game.phase === 'flight' ? game.turn : game.turn + 1, s = view.scene;
+  const first = game.phase === 'aim' || game.phase === 'flight' ? game.turn : game.turn + 1, s = view.scene, n = game.world.crabs.length;
   const cells = [];
   for (let k = 0; k < 5; k++) {
-    const n = Math.max(0, first) + k, t = game.tide(n), y = 38 - ((LOW - t.y) / (LOW - HIGH)) * 26;
-    // Turns alternate, so whoever is active on turn `game.turn` also gets every second one after it.
-    const who = (n - game.turn) % 2 === 0 ? game.active : 1 - game.active;
+    const turn = Math.max(0, first) + k, t = game.tide(turn), y = 38 - ((LOW - t.y) / (LOW - HIGH)) * 26;
+    const who = (game.active + Math.max(0, turn - game.turn)) % n; // turns alternate
     const a = Math.abs(t.cur), d = Math.sign(t.cur), l = 5 + a * 9;
     const arrow = a ? `<path d="M${19 - d * l} 49h${d * l * 2}m${-d * 5} -4l${d * 5} 4l${-d * 5} 4" fill="none" stroke="#10343d" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>` : '<circle cx="19" cy="49" r="2.5" fill="#10343d"/>';
     cells.push(`<div><svg viewBox="0 0 38 56"><rect width="38" height="42" fill="#d9ecea"/><path d="M0 ${y}q9.5 -4 19 0t19 0V42H0z" fill="${s.water[1]}"/><circle cx="19" cy="7" r="4" fill="${CRAB_COLORS[who].body}"/>${arrow}</svg>${k ? '+' + k : 'Now'}</div>`);
@@ -169,25 +101,49 @@ function drawTide() {
   }).join('; '));
 }
 function drawHand() {
-  const i = game.human ? game.active : match.players[0].cpu === null && match.players[1].cpu === null ? game.active : 0;
-  radios($('hand'), [0, 1, 2, 3], game.picked[i], (b, n) => {
-    const id = game.hands[i][n];
-    b.append(picture(46, 46, 1.45, (c) => drawItem(c, id)), ITEMS[id].name); b.title = ITEMS[id].tip;
+  const i = game.players[game.active].cpu === null ? game.active : 0, hand = game.hands[i];
+  radios($('hand'), hand.map((_, n) => n), game.picked[i], (b, n) => {
+    b.append(picture(46, 46, 1.45, (c) => drawItem(c, hand[n])), ITEMS[hand[n]].name); b.title = ITEMS[hand[n]].tip;
   }, (n) => pick(n));
-  $('tip').textContent = ITEMS[game.hands[i][game.picked[i]]].tip;
+  $('tip').textContent = ITEMS[hand[game.picked[i]]].tip;
+}
+function drawBoosts() {
+  $('boosts').replaceChildren(...Object.keys(BOOSTS).map((k) => {
+    const n = save.boosts[k], b = document.createElement('button');
+    b.append(picture(30, 30, 1.05, (c) => drawBoost(c, k)), n > 0 ? `×${n}` : '+');
+    b.title = `${BOOSTS[k].name}: ${BOOSTS[k].tip}`;
+    b.setAttribute('aria-label', `${BOOSTS[k].name}, ${n} left`);
+    b.setAttribute('aria-pressed', game.has(k));
+    b.onclick = () => useBoost(k);
+    return b;
+  }));
+}
+function useBoost(k) {
+  if (!game.human || game.active !== 0) return;
+  if (game.has(k)) return banner(`${BOOSTS[k].name} is already on`);
+  if (save.boosts[k] < 1) return screens.shop(() => (shown = ''));
+  game.use(k); meta.useBoost(k); play('pop');
+  banner(`${BOOSTS[k].name}: ${BOOSTS[k].tip}`);
 }
 /** Refresh the DOM only when something it shows has changed. */
 function sync() {
-  const w = game.world, me = game.me, key = [game.turn, game.phase, game.picked, game.hands, w.crabs.map((c) => c.hp)].join('|');
+  const w = game.world, me = game.me, L = match.level, flags = Object.keys(BOOSTS).map((k) => [save.boosts[k], game.has(k)]);
+  const key = [game.turn, game.phase, game.picked, game.hands, w.crabs.map((c) => c.hp), w.targets.length, game.throwsLeft, flags].join('|');
   if (key !== shown) {
     shown = key;
     drawTide(); drawHand();
-    w.crabs.forEach((c, i) => {
+    if (L) drawBoosts();
+    const plate = (i, name, part, text) => {
       const p = $('plate' + i);
       p.classList.toggle('on', game.phase === 'aim' && game.active === i);
-      p.querySelector('i').style.width = (c.hp / c.max) * 100 + '%';
-      p.querySelector('span').textContent = `Shell ${Math.round(c.hp)} of ${c.max}`;
-    });
+      p.querySelector('b').textContent = name;
+      p.querySelector('i').style.width = part * 100 + '%';
+      p.querySelector('span').textContent = text;
+    };
+    w.crabs.forEach((c, i) => plate(i, match.players[i].name, c.hp / c.max, `Shell ${Math.round(c.hp)} of ${c.max}`));
+    if (game.goal === 'smash') plate(1, 'Targets', w.targets.length / game.total, `${w.targets.length} of ${game.total} left`);
+    $('throwsN').textContent = Math.max(0, game.throwsLeft);
+    $('throws').classList.toggle('low', game.throwsLeft <= 2);
     $('controls').classList.toggle('wait', !game.human);
     $('controls').inert = !game.human;
     $('throw').textContent = game.human && ITEMS[game.kind].self ? 'Use' : 'Throw';
@@ -203,11 +159,11 @@ function sync() {
 let bannerTimer;
 function banner(text) {
   $('banner').textContent = text; $('banner').classList.add('show');
-  clearTimeout(bannerTimer); bannerTimer = setTimeout(() => $('banner').classList.remove('show'), 1900);
+  clearTimeout(bannerTimer); bannerTimer = setTimeout(() => $('banner').classList.remove('show'), 2200);
 }
 
 // ---- controls -------------------------------------------------------------------
-const pick = (n) => { if (game.human) game.picked[game.active] = n; };
+const pick = (n) => { if (game.human && n < game.hands[game.active].length) game.picked[game.active] = n; };
 const fire = () => { if (game.human && !game.me.air) { dragging = null; walking = 0; game.throwNow(); } };
 $('throw').onclick = fire;
 $('angle').oninput = (e) => { if (game.human) game.me.angle = 180 - e.target.value; };
@@ -242,21 +198,23 @@ canvas.onpointermove = (e) => {
 canvas.onpointerup = canvas.onpointercancel = () => (dragging = null);
 
 const held = new Set();
+let fine = false;
 addEventListener('keydown', (e) => {
   wake();
+  fine = e.shiftKey;
   if (!match || document.querySelector('dialog[open]') || e.metaKey || e.ctrlKey || e.altKey) return;
   const k = e.key.toLowerCase(), tag = e.target.tagName;
-  if (k === 'escape') return attract();
+  if (k === 'escape') { e.preventDefault(); return void setTimeout(quit, 50); } // later, or this same key press closes the question
   if (k.startsWith('arrow')) { if (tag === 'INPUT') return; held.add(k); e.preventDefault(); }
   else if (k === 'a' || k === 'd') held.add(k);
   else if (k >= '1' && k <= '4') pick(k - 1);
   else if ((k === ' ' || k === 'enter') && tag !== 'BUTTON') { e.preventDefault(); if (!e.repeat) fire(); }
 });
-addEventListener('keyup', (e) => held.delete(e.key.toLowerCase()));
+addEventListener('keyup', (e) => { fine = e.shiftKey; held.delete(e.key.toLowerCase()); });
 addEventListener('blur', () => { held.clear(); walking = 0; });
 addEventListener('pointerdown', wake);
 
-function steer(dt, fine) {
+function steer(dt) {
   if (!game.human) return;
   const c = game.me, v = fine ? 8 : 42, on = (k) => (held.has(k) ? 1 : 0);
   c.angle = clamp(c.angle + (on('arrowleft') - on('arrowright')) * v * dt, 0, 180);
@@ -264,15 +222,18 @@ function steer(dt, fine) {
   const d = walking || on('d') - on('a');
   if (d) { game.world.scuttle(game.active, d, dt); view.pan = null; }
 }
-let fine = false;
-addEventListener('keydown', (e) => (fine = e.shiftKey)); addEventListener('keyup', (e) => (fine = e.shiftKey));
 
-/** The start of the throw, from the real physics: enough to aim by, not enough to be sure. */
+/**
+ * The path of the throw being aimed, from the real physics. Normally only its start:
+ * enough to aim by, not enough to be sure. The Spyglass booster shows all of it.
+ */
 function preview() {
-  const w = game.world.clone(), pts = [], kind = game.kind;
+  const w = game.world.clone(), pts = [], kind = game.kind, all = game.spy && game.active === 0;
   if (ITEMS[kind].self) return pts;
   w.throwItem(game.active, kind, game.me.angle, game.me.power);
-  for (let i = 0; i < 44 && w.shots.length === 1 && w.shots[0].kind === kind; i++) { pts.push(w.shots[0].x, w.shots[0].y); w.step(DT); }
+  for (let i = 0; i < (all ? 700 : 44) && w.shots.length && (all || (w.shots.length === 1 && w.shots[0].kind === kind)); i++) {
+    pts.push(w.shots[0].x, w.shots[0].y); w.step(DT);
+  }
   return pts;
 }
 
@@ -282,35 +243,35 @@ function frame(now) {
   requestAnimationFrame(frame);
   owed = Math.min(owed + (now - last) / 1000, 0.1);
   last = now;
-  const paused = match && document.querySelector('dialog[open]:not(#result)');
+  const paused = match && document.querySelector('dialog[open]');
   view.resize(match ? $('controls').offsetHeight : 0);
   while (owed >= DT) {
     owed -= DT;
     if (paused) continue;
-    steer(DT, fine);
+    steer(DT);
     game.step(DT);
     for (const e of game.world.events.splice(0)) {
       view.handle(e, game);
       if (e.type === 'skip') game.stats[e.who].skips = Math.max(game.stats[e.who].skips, e.n);
       if (!match) continue;
-      play(e.type, e);
+      play(e.type === 'over' && match.level && game.winner !== 0 ? 'lose' : e.type, e);
       if (e.type === 'turn') {
         const p = match.players[e.who];
-        banner(p.cpu !== null ? `${p.name} is up to something…` : p.name === 'You' ? 'Your turn' : `${p.name}’s turn`);
+        banner(e.bonus ? 'Second wind: throw again' : p.cpu !== null ? `${p.name} is up to something…` : p.name === 'You' ? 'Your turn' : `${p.name}’s turn`);
       }
     }
     view.tick(DT, game);
-    if (match) view.shake = Math.min(view.shake, 14);
   }
   ui.aim = !ui.attract && game.human;
+  ui.spy = ui.aim && game.spy && game.active === 0;
   ui.preview = ui.aim ? preview() : [];
   view.draw(game, ui);
   if (match) {
     sync();
-    if (game.phase === 'over' && game.time > 1.8 && !ended) finish();
-  } else if (game.phase === 'over' && game.time > 2.5) attract();
+    if (game.phase === 'over' && game.time > 1.6 && !ended) finish();
+  } else if (game.phase === 'over' && game.time > 2.5) toMap();
 }
 
 showMute();
-attract();
+toMap();
 requestAnimationFrame(frame);

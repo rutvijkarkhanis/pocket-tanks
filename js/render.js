@@ -1,13 +1,15 @@
 import { clamp, lerp, rng, smooth } from './util.js';
 import { W, H } from './terrain.js';
 
-import { drawCrab, drawGull, drawItem, CRAB_COLORS } from './art.js';
+import { TARGETS } from './items.js';
+import { drawCrab, drawGull, drawItem, drawTarget, CRAB_COLORS } from './art.js';
 
 const TAU = Math.PI * 2;
 const SCENES = {
   bar:   { sky: ['#ff9f8f', '#ffd9b8'], orb: ['#fff6df', 330, 330, 52], cloud: '#fff0e4', far: '#d98f97', mid: '#a5607a', sea: ['#6fc6c4', '#2f9aa3'], sand: ['#f6cf94', '#b9744d'], wet: '#a8694c', rock: ['#7a5266', '#4d3147'], water: ['#46c2bb', '#0f6f83'], foam: '#f2fffb' },
   shelf: { sky: ['#2fb4ea', '#b6ecf2'], orb: ['#fffbe0', 1230, 210, 48], cloud: '#ffffff', far: '#7fc3cf', mid: '#3f8f9f', sea: ['#35b9cf', '#0f87ad'], sand: ['#ffe2a3', '#d29a58'], wet: '#c18a54', rock: ['#8d8a86', '#5c5b60'], water: ['#22c1cf', '#0a5f93'], foam: '#ffffff' },
   reach: { sky: ['#c2375e', '#ff9d5c'], orb: ['#fff0b8', 820, 455, 78], cloud: '#ff7f6b', far: '#a13a63', mid: '#6b2450', sea: ['#f0765c', '#8f2f5e'], sand: ['#f0a66e', '#93445a'], wet: '#8a3f52', rock: ['#5d2a50', '#381735'], water: ['#d1546a', '#4a1c56'], foam: '#ffe6d2' },
+  gut:   { sky: ['#2a2f4a', '#7a6a86'], orb: ['#d9d4e6', 420, 250, 40], cloud: '#454964', far: '#3b3f5c', mid: '#272b45', sea: ['#4a6a80', '#23364f'], sand: ['#b9a98f', '#5d5560'], wet: '#5a5360', rock: ['#3a3a52', '#1e1e30'], water: ['#3f8fa0', '#12283f'], foam: '#e6f4ff', rain: true },
   pool:  { sky: ['#0b3a4f', '#2f8f8c'], orb: ['#f3ffe9', 1120, 230, 44], cloud: '#3f8d90', far: '#1f6470', mid: '#134552', sea: ['#2a8a8c', '#0d4a5e'], sand: ['#9fc4a8', '#3f6b70'], wet: '#4a7a78', rock: ['#2a4f60', '#142f40'], water: ['#1fb09f', '#06354f'], foam: '#c9fff0', night: true },
 };
 
@@ -81,13 +83,17 @@ export class Renderer {
       this.say(e.x, e.y - 14, `−${e.n}`, e.n >= 30 ? '#ffe04a' : '#ffffff', 26 + Math.min(20, e.n / 2));
       if (e.n >= 45 && e.skips) this.say(e.x, e.y - 58, 'Skip shot!', '#ffe04a', 30);
     } else if (e.type === 'heal') { if (e.n > 0) this.say(e.x, e.y - 64, `+${e.n}`, '#c9ffe0', 28); }
+    else if (e.type === 'break') {
+      this.spray(22, e.x, e.y, { v: 260, r: 4.5, color: e.kind === 'buoy' ? '#f4543f' : e.kind === 'keg' ? '#ffd23f' : '#c98b4a', spread: 5, w: 20 });
+      this.say(e.x, e.y - 30, 'Smash!', '#ffe04a', 26);
+    } else if (e.type === 'pop') { this.spray(16, e.x, e.y, { v: 200, r: 3, color: '#bfefff', spread: 6.3, g: 100 }); this.say(e.x, e.y - 50, 'Blocked!', '#bfefff', 26); }
     else if (e.type === 'thud') this.spray(6, e.x, e.y, { v: 120, r: 3, color: s.sand[0] });
     else if (e.type === 'drill') this.spray(20, e.x, e.y, { v: 260, r: 3.5, color: s.sand[0], w: 14 });
     else if (e.type === 'split') this.spray(12, e.x, e.y, { v: 130, r: 3, color: '#ff8a2a', spread: 6.3, g: 200 });
     else if (e.type === 'castle') this.spray(30, e.x, e.y, { v: 200, r: 4, color: s.sand[0], w: 120 });
     else if (e.type === 'gull') this.gulls.push({ x: e.x, y: e.y - 440, dir: e.dir, life: 0 });
     else if (e.type === 'zap') { this.zaps.push({ x: e.x, life: 0 }); this.flash = this.calm.matches ? 0 : 0.35; }
-    else if (e.type === 'turn') { this.pan = null; if (e.storm) this.say(this.cam ?? W / 2, 380, 'Storm! Both shells lose 6 a turn', '#ffffff', 30); }
+    else if (e.type === 'turn') { this.pan = null; if (e.bonus) this.ghosts[0] = []; if (e.storm) this.say(this.cam ?? W / 2, 380, 'Storm! Both shells lose 6 a turn', '#ffffff', 30); }
   }
 
   tick(dt, game) {
@@ -115,9 +121,9 @@ export class Renderer {
     let to = this.pan;
     if (to === null) {
       const s = game.world.shots[0], g = this.gulls[0];
-      to = s ? s.x : g ? g.x : game.phase === 'settle' && this.cam !== null ? this.cam : game.world.crabs[game.phase === 'tide' ? 1 - game.active : game.active].x;
+      to = s ? s.x : g ? g.x : game.phase === 'settle' && this.cam !== null ? this.cam : game.world.crabs[game.phase === 'tide' ? (game.active + 1) % game.world.crabs.length : game.active].x;
     }
-    if (game.phase === 'over' && game.winner >= 0) to = game.world.crabs[game.winner].x;
+    if (game.phase === 'over' && game.world.crabs[game.winner]) to = game.world.crabs[game.winner].x;
     to = this.limit(to);
     this.cam = this.cam === null || !this.canPan ? to : lerp(this.cam, to, 1 - Math.exp(-5 * dt));
   }
@@ -172,6 +178,7 @@ export class Renderer {
     this.ground(w, L, R);
     this.drawDecor(w);
     if (ui.aim) this.aimGuide(game, ui);
+    for (const q of w.targets) { c.save(); c.translate(q.x, q.y); drawTarget(c, q.kind, q.hp < TARGETS[q.kind].hp); c.restore(); }
     w.crabs.forEach((b, i) => this.crab(game, b, i, ui));
     for (const [shot, tr] of this.trails) this.shot(shot, tr);
     for (const o of this.gulls) {
@@ -189,13 +196,22 @@ export class Renderer {
       c.fillStyle = '#fff'; c.beginPath(); c.moveTo(x, 86); c.lineTo(x - 9, 100); c.lineTo(x + 9, 100); c.fill();
     }
     // Pointer to a rival who is off screen.
-    if (this.canPan && ui.aim) {
-      const foe = w.crabs[1 - game.active], x = this.sx(foe.x), y = clamp(this.sy(foe.y - 20), 110, this.base - 30);
+    const foe = w.crabs[1 - game.active];
+    if (this.canPan && ui.aim && foe) {
+      const x = this.sx(foe.x), y = clamp(this.sy(foe.y - 20), 110, this.base - 30);
       if (x < -10 || x > this.w + 10) {
         const dir = x < 0 ? -1 : 1, px = dir < 0 ? 30 : this.w - 30;
         c.fillStyle = CRAB_COLORS[1 - game.active].body; c.beginPath(); c.arc(px, y, 17, 0, TAU); c.fill();
         c.fillStyle = '#fff'; c.beginPath(); c.moveTo(px + dir * 9, y); c.lineTo(px - dir * 5, y - 8); c.lineTo(px - dir * 5, y + 8); c.fill();
       }
+    }
+    if (s.rain && !this.calm.matches) {
+      c.strokeStyle = '#ffffff38'; c.lineWidth = 1.5; c.beginPath();
+      for (let i = 0; i < 70; i++) {
+        const x = ((i * 97 + t * 500) % (this.w + 200)) - 100, y = (i * 61 + t * 1300) % this.h;
+        c.moveTo(x, y); c.lineTo(x - 7, y + 20);
+      }
+      c.stroke();
     }
     if (this.flash) { c.fillStyle = `rgba(235,255,150,${this.flash})`; c.fillRect(0, 0, this.w, this.h); }
   }
@@ -273,10 +289,12 @@ export class Renderer {
   }
 
   crab(game, b, i, ui) {
-    const c = this.c, active = game.active === i && game.phase === 'aim', q = game.world.shots[0], foe = game.world.crabs[1 - i];
+    const c = this.c, active = game.active === i && game.phase === 'aim', q = game.world.shots[0], k = b.size || 1;
+    const foe = game.world.crabs[1 - i] || game.world.targets[0] || { x: b.x + 100, y: b.y };
     c.save(); c.translate(b.x, b.y);
     if (b.air) c.rotate(clamp(b.vx / 900, -0.5, 0.5));
     else c.rotate(Math.atan(game.world.terrain.slope(b.x)) * 0.6);
+    c.scale(k, k);
     drawCrab(c, {
       shell: b.shell, color: i, angle: b.angle, health: b.hp / b.max, t: this.t + i * 1.7, ko: b.hp <= 0,
       walk: Math.abs((this.lastX?.[i] ?? b.x) - b.x) > 0.05 && !b.air, look: q ? [q.x - b.x, q.y - b.y + 40] : [foe.x - b.x, foe.y - b.y],
@@ -284,8 +302,13 @@ export class Renderer {
     });
     c.restore();
     (this.lastX ??= [])[i] = b.x;
+    if (b.bubble) {
+      c.fillStyle = '#bfefff44'; c.strokeStyle = '#ffffffcc'; c.lineWidth = 3;
+      c.beginPath(); c.arc(b.x, b.y - 26 * k, 48 * k, 0, TAU); c.fill(); c.stroke();
+      c.beginPath(); c.arc(b.x, b.y - 26 * k, 38 * k, -2.4, -1.5); c.stroke();
+    }
     if (active && !ui.attract) {
-      const y = b.y - 92 + Math.sin(this.t * 4) * 4;
+      const y = b.y - 92 * k + Math.sin(this.t * 4) * 4;
       c.fillStyle = '#fff'; c.beginPath(); c.moveTo(b.x - 11, y - 10); c.lineTo(b.x + 11, y - 10); c.lineTo(b.x, y + 5); c.fill();
     }
   }
@@ -296,7 +319,7 @@ export class Renderer {
     c.globalAlpha = 0.34;
     for (let i = 0; i < old.length; i += 12) { c.beginPath(); c.arc(old[i], old[i + 1], 2.6, 0, TAU); c.fill(); }
     for (let i = 6; i < p.length; i += 8) {
-      const f = i / p.length;
+      const f = ui.spy ? 0.3 : i / p.length; // the Spyglass shows the whole path at full strength
       c.globalAlpha = 1 - f * 0.7; c.beginPath(); c.arc(p[i], p[i + 1], 6 - f * 3, 0, TAU); c.fill();
     }
     c.globalAlpha = 1;

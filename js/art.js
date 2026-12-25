@@ -190,3 +190,49 @@ export function drawGull(c, t, dir) {
   disc(c, 19, -6, 7.5, '#fff'); disc(c, 21, -8, 1.5, '#1b2430'); shape(c, [[25, -8], [37, -4], [25, -2]], '#ffab2e');
   c.restore();
 }
+
+/** A target standing on the origin, about 36 wide. hurt: it has taken a knock. */
+export function drawTarget(c, kind, hurt) {
+  if (kind === 'crate') {
+    c.fillStyle = '#c98b4a'; c.fillRect(-17, -33, 34, 33); c.fillStyle = '#a56a30'; c.fillRect(8, -33, 9, 33);
+    c.strokeStyle = '#7c4a1e'; c.lineWidth = 3; c.lineJoin = 'round'; c.strokeRect(-15.5, -31.5, 31, 30);
+    line(c, [[-14, -30], [14, -3]], 3, '#7c4a1e'); line(c, [[14, -30], [-14, -3]], 3, '#7c4a1e');
+  } else if (kind === 'buoy') {
+    line(c, [[0, -30], [0, -46]], 3, '#33424d'); disc(c, 0, -48, 4.5, '#ffd23f');
+    disc(c, 0, -16, 17, '#f4543f'); c.fillStyle = '#fff'; c.fillRect(-16.5, -21, 33, 9); oval(c, -6, -26, 5, 3, -0.5, '#ff9c8a');
+    c.fillStyle = '#b52d2b'; c.beginPath(); c.arc(0, -16, 17, 0.25, Math.PI - 0.25); c.fill();
+  } else if (kind === 'keg') {
+    c.fillStyle = '#b5332e'; c.beginPath(); c.moveTo(-13, 0); c.quadraticCurveTo(-19, -17, -13, -34); c.lineTo(13, -34); c.quadraticCurveTo(19, -17, 13, 0); c.fill();
+    c.fillStyle = '#7d1a1a'; c.beginPath(); c.moveTo(5, 0); c.quadraticCurveTo(11, -17, 5, -34); c.lineTo(13, -34); c.quadraticCurveTo(19, -17, 13, 0); c.fill();
+    c.fillStyle = '#ffd23f'; c.fillRect(-15.5, -29, 31, 4); c.fillRect(-15.5, -9, 31, 4);
+    c.save(); c.translate(-1, -17); star(c, 6, 2.6, 6, '#ffd23f'); c.restore();
+    line(c, [[0, -34], [3, -41], [8, -42]], 2, '#33424d'); disc(c, 9, -42, 2.6, '#ff8a2a');
+  } else {
+    c.fillStyle = '#7c5423'; c.fillRect(-19, -22, 38, 22); c.beginPath(); c.ellipse(0, -22, 19, 12, 0, Math.PI, 0); c.fill();
+    c.fillStyle = '#5a3a14'; c.fillRect(10, -22, 9, 22);
+    c.fillStyle = '#ffd23f'; c.fillRect(-19, -24, 38, 4); c.fillRect(-12, -33, 4, 33); c.fillRect(8, -33, 4, 33); c.fillRect(-4, -22, 8, 9);
+    disc(c, 0, -17, 1.8, '#5a3a14');
+  }
+  if (hurt) line(c, [[-9, -30], [-3, -21], [-8, -14], [0, -6]], 2.4, '#2a1a1f');
+}
+
+/** A booster icon centred on the origin, about 26 wide. */
+export function drawBoost(c, id) {
+  if (id === 'spy') {
+    c.save(); c.rotate(-0.5);
+    c.fillStyle = '#7c5423'; c.fillRect(-13, -3, 10, 6); c.fillStyle = '#a56a30'; c.fillRect(-4, -4.5, 9, 9);
+    c.fillStyle = '#ffd23f'; c.fillRect(-4.5, -5, 2.5, 10); c.fillRect(4, -6.5, 3, 13); c.fillStyle = '#c98b4a'; c.fillRect(6, -6, 6, 12);
+    oval(c, 12.5, 0, 2.4, 6.4, 0, '#9fe3f5'); c.restore();
+  } else if (id === 'power') {
+    star(c, 13, 7, 8, '#ffd23f'); c.save(); c.rotate(-0.5); c.scale(0.75, 0.75); DRAW.whelk(c); c.restore();
+  } else if (id === 'again') {
+    c.strokeStyle = '#2a9d8f'; c.lineWidth = 4; c.lineCap = 'round';
+    for (const a of [0, Math.PI]) {
+      c.save(); c.rotate(a); c.beginPath(); c.arc(0, 0, 9, -2.6, -0.4); c.stroke();
+      shape(c, [[12.5, -1], [4.5, -3], [9, -10]], '#2a9d8f'); c.restore();
+    }
+  } else {
+    disc(c, 0, 0, 12, '#bfefff'); c.strokeStyle = '#5fb8d8'; c.lineWidth = 2.4; c.beginPath(); c.arc(0, 0, 12, 0, TAU); c.stroke();
+    oval(c, -4.5, -5, 4, 2.4, -0.6, '#fff');
+  }
+}

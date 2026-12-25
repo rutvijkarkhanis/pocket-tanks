@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>High Tide Grudge</title>
-<meta name="claude:search" content="A turn-based artillery game about two hermit crabs settling a feud across a tidal cove. Players set angle and power, then throw stones, coconuts, eels and other beach finds. The tide rises and falls each turn, bending underwater throws and letting flat ones skip for extra damage. One player against a ladder of computer rivals, or two on one screen. Bright illustrated seaside look with destructible sand.">
+<meta name="claude:search" content="A turn-based artillery game about hermit crabs feuding across tidal coves, with a 100-level campaign on a scrolling map. Players set angle and power and throw stones, coconuts, eels and other beach finds to crack a rival's shell or smash targets within a throw limit, while the tide changes the physics each turn. It has stars, hearts, pearls, boosters, chests, a daily gift, a weekly league against computer crabs and a shop in test mode that charges nothing. Bright illustrated seaside look; also two players on one screen.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Grandstander:wght@500;700;800&display=swap">
@@ -14,15 +14,19 @@
 
 <header id="top" hidden>
   <div class="plate" id="plate0"><b></b><div class="hp"><i></i></div><span></span></div>
-  <div id="tide" role="img"></div>
+  <div id="mid">
+    <div id="tide" role="img"></div>
+    <div id="throws"><b id="throwsN"></b><span>throws</span></div>
+  </div>
   <div class="plate right" id="plate1"><b></b><div class="hp"><i></i></div><span></span></div>
 </header>
 
 <p id="banner" role="status" aria-live="polite"></p>
+<p id="toast" role="status" aria-live="polite"></p>
 
 <section id="controls" hidden aria-label="Your turn">
   <div id="hand" role="radiogroup" aria-label="What to throw"></div>
-  <p id="tip"></p>
+  <div id="sub"><div id="boosts" aria-label="Boosters"></div><p id="tip"></p></div>
   <div id="aim">
     <div class="walk">
       <button id="left" aria-label="Scuttle left"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
@@ -36,46 +40,56 @@
 </section>
 
 <nav id="corner">
-  <button id="mute" aria-label="Sound" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path class="on" d="M16 9c1.5 1.8 1.5 4.2 0 6M18.500 6.5c3 3.2 3 7.8 0 11"/><path class="off" d="M16.5 9.5l5 5m0-5l-5 5"/></svg></button>
-  <button id="quit" aria-label="Leave the duel" hidden><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  <button id="mute" aria-label="Sound" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path class="on" d="M16 9c1.5 1.8 1.5 4.2 0 6M18.5 6.5c3 3.2 3 7.8 0 11"/><path class="off" d="M16.5 9.5l5 5m0-5l-5 5"/></svg></button>
+  <button id="how" aria-label="How to play"><svg viewBox="0 0 24 24"><path d="M9 9a3 3 0 1 1 4.5 2.6c-1 .6-1.5 1.2-1.5 2.4M12 18v.5"/></svg></button>
+  <button id="quit" aria-label="Leave the level" hidden><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
 </nav>
 
 <main id="menu">
-  <h1>High Tide <br>Grudge</h1>
-  <p>Two hermit crabs. One cove. The tide changes every turn.</p>
-  <fieldset><legend>Pick your shell</legend><div id="shells" role="radiogroup" aria-label="Shell"></div><p id="shellTip"></p></fieldset>
-  <button class="big" id="play"><b>Take on <span id="rivalName"></span></b><small id="rivalLine"></small></button>
-  <ol id="ladder" aria-label="Rivals"></ol>
-  <div class="pair"><button id="two">Two players</button><button id="how">How to play</button></div>
+  <header>
+    <h1>High Tide Grudge</h1>
+    <div id="chips">
+      <button class="chip" id="chipHearts" aria-label="Hearts"></button>
+      <button class="chip" id="chipPearls" aria-label="Pearls"></button>
+      <span class="chip" id="chipStars"></span>
+    </div>
+  </header>
+  <div id="map" aria-label="Levels"></div>
+  <footer>
+    <button class="big" id="play"><b id="playTitle"></b><small id="playLine"></small></button>
+    <div id="tabs">
+      <button id="tabShop">Shop</button><button id="tabLeague">League</button><button id="tabDaily">Daily</button><button id="tabShell">Shell</button><button id="tabDuo">Versus</button>
+    </div>
+  </footer>
 </main>
 
 <dialog id="help">
   <h2>How to play</h2>
   <ul>
     <li><b>Aim.</b> Drag away from your crab in the direction you want to throw. Longer drag, harder throw. On a small screen, start the drag on the crab; drag anywhere else to look around.</li>
+    <li><b>Beat the level.</b> Crack the rival’s shell, or smash every target, before your throws run out. Throws to spare earn up to three stars.</li>
     <li><b>Skip it.</b> A flat, fast stone skips off the water and gains damage with every skip.</li>
     <li><b>Read the tide.</b> The chart up top shows the water and current for the next five turns. Things under water slow down and drift with the current.</li>
-    <li><b>Mind your feet.</b> A crab under water takes 25% less damage, but can barely throw.</li>
     <li><b>Use your finds.</b> Pebbles never run out. Anything else is gone once thrown, and the tide washes up another.</li>
+    <li><b>Hearts.</b> Losing a level costs a heart. One grows back every 25 minutes.</li>
   </ul>
-  <p class="keys">Keys: arrows aim, A and D scuttle, 1 to 4 choose, Space throws. Hold Shift to aim finely.</p>
+  <p class="note">Keys: arrows aim, A and D scuttle, 1 to 4 choose, Space throws. Hold Shift to aim finely.</p>
   <button class="big" id="helpClose"><b>Got it</b></button>
 </dialog>
 
 <dialog id="setup">
   <h2>Two players, one screen</h2>
-  <p>Take turns on this device. Red uses the shell you picked.</p>
+  <p>Take turns on this device. Red uses the shell you picked. Versus is always free.</p>
   <h3>Blue’s shell</h3><div id="shells2" class="shellrow" role="radiogroup" aria-label="Blue’s shell"></div>
   <h3>Cove</h3><div id="coves" role="radiogroup" aria-label="Cove"></div>
   <div class="pair"><button id="setupBack">Back</button><button class="hot" id="setupGo">Start the duel</button></div>
 </dialog>
 
-<dialog id="result">
-  <canvas id="victor" width="360" height="240"></canvas>
-  <h2 id="resultTitle"></h2><p id="resultLine"></p>
-  <dl id="score"></dl>
-  <div class="pair"><button id="toMenu">Menu</button><button class="hot" id="again"></button></div>
-</dialog>
+<dialog id="sheet"></dialog>
+<dialog id="result"></dialog>
+<dialog id="fail"></dialog>
+<dialog id="shop"></dialog>
+<dialog id="ask"></dialog>
 
 <script type="module" src="js/main.js"></script>
 </body>

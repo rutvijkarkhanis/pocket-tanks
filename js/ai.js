@@ -2,22 +2,29 @@ import { ITEMS } from './items.js';
 import { clamp, gauss } from './util.js';
 import { DT } from './world.js';
 
-/** Play one throw out on a clone and say how good it was for player i. */
-export function rate(world, i, kind, angle, power) {
+/**
+ * Play one throw out on a clone and say how good it was for player i.
+ * prize: score broken targets instead of damage to the other crab.
+ */
+export function rate(world, i, kind, angle, power, prize = false) {
   const w = world.clone();
   w.throwItem(i, kind, angle, power);
   for (let n = 0; n < 900 && w.busy; n++) w.step(DT);
-  const foe = 1 - i, kill = w.crabs[foe].hp <= 0 ? 60 : 0, suicide = w.crabs[i].hp <= 0 ? 500 : 0;
-  return w.dealt[foe] - w.dealt[i] * 1.3 + kill - suicide + Math.max(0, 6 - w.nearest[foe] / 40);
+  let score = -w.dealt[i] * 1.3 - (w.crabs[i].hp <= 0 ? 500 : 0);
+  if (prize) return score + w.tdealt * 1.5 + w.broke * 25 + Math.max(0, 6 - w.tnear / 40);
+  const foe = 1 - i;
+  if (w.crabs[foe]) score += w.dealt[foe] + (w.crabs[foe].hp <= 0 ? 60 : 0) + Math.max(0, 6 - w.nearest[foe] / 40);
+  return score;
 }
 
-function search(world, i, kinds, da, dp) {
-  const right = world.crabs[1 - i].x > world.crabs[i].x, found = [];
+function search(world, i, kinds, da, dp, prize) {
+  const goal = prize ? world.targets[0] : world.crabs[1 - i];
+  const right = !goal || goal.x > world.crabs[i].x, found = [];
   for (const kind of kinds)
     for (let e = 4; e <= 84; e += da)
       for (let power = 28; power <= 100; power += dp) {
         const angle = right ? e : 180 - e;
-        found.push({ kind, angle, power, score: rate(world, i, kind, angle, power) });
+        found.push({ kind, angle, power, score: rate(world, i, kind, angle, power, prize) });
       }
   return found.sort((a, b) => b.score - a.score);
 }
@@ -26,10 +33,10 @@ function search(world, i, kinds, da, dp) {
  * Choose a throw. skill 0..1 sets how shaky the claw is and how often the
  * crab settles for something other than its best idea.
  */
-export function plan(world, i, hand, skill, random) {
+export function plan(world, i, hand, skill, random, prize = false) {
   const me = world.crabs[i];
   const kinds = [...new Set(hand)].filter((k) => !ITEMS[k].self && k !== 'castle');
-  let from = world, moveTo = null, found = search(world, i, kinds, 7, 8);
+  let from = world, moveTo = null, found = search(world, i, kinds, 7, 8, prize);
 
   // Nothing good from here: see whether a short walk opens up a shot.
   if (found[0].score < 9 && me.energy > 20) {
@@ -37,17 +44,17 @@ export function plan(world, i, hand, skill, random) {
       const w = world.clone(), c = w.crabs[i];
       const dir = Math.sign(f), goal = me.energy * Math.abs(f);
       for (let went = 0; went < goal;) { const d = w.scuttle(i, dir); if (!d) break; went += d; }
-      const alt = search(w, i, ['pebble'], 9, 12);
+      const alt = search(w, i, ['pebble'], 9, 12, prize);
       if (alt[0].score > found[0].score + 2) { found = alt; from = w; moveTo = c.x; }
     }
-    if (moveTo !== null) found = search(from, i, kinds, 7, 8);
+    if (moveTo !== null) found = search(from, i, kinds, 7, 8, prize);
   }
 
   let best = found[skill < 0.6 && random() > skill + 0.3 ? Math.min(found.length - 1, 1 + ((random() * 12) | 0)) : 0];
   for (const [da, dp] of [[2.5, 3], [1, 1.2]])
     for (const x of [-1, 0, 1]) for (const y of [-1, 0, 1]) {
       const angle = clamp(best.angle + x * da, 0, 180), power = clamp(best.power + y * dp, 10, 100);
-      const score = rate(from, i, best.kind, angle, power);
+      const score = rate(from, i, best.kind, angle, power, prize);
       if (score > best.score) best = { kind: best.kind, angle, power, score };
     }
 

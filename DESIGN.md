@@ -1,0 +1,43 @@
+# How the campaign is designed
+
+What the best free-to-play level games do, and how High Tide Grudge uses each idea. File names say where to change it.
+
+## Levels (`js/levels.js`)
+
+| Lesson, and who does it well | In this game |
+|---|---|
+| **Short levels with one clear goal** (Angry Birds, Candy Crush) | Every level is "crack this shell" or "smash these targets" in a set number of throws. One to three minutes. |
+| **A move limit creates the near miss** (Candy Crush, Royal Match) | The throw limit. Running out with the rival on 10 shell is what makes a player want three more throws. |
+| **Teach one thing at a time** (Mario, Angry Birds) | 12 finds unlock one by one over 66 levels. The level that unlocks a find puts only that find in your hand. |
+| **A rhythm players can feel** (Candy Crush episodes) | Each world of 20 repeats: breather, target levels at 4 and 8, hard at 7, mid boss at 10, breather, targets at 14 and 18, hard at 16, world boss at 20. |
+| **Sawtooth difficulty, not a ramp** (Royal Match) | Rival skill, shell and damage climb across all 100 levels, but hard levels and bosses spike above the line and the level after each boss drops below it. |
+| **Variety from mixing a few rules** (Peggle, Worms) | Five coves, seeded terrain, three tide twists (spring tide, ebb, rip current), four target types including kegs that chain, and ten bosses with perks. |
+| **Three stars for mastery** (Angry Birds) | Stars come from throws left over, so finished levels are worth replaying. |
+
+## Retention and money (`js/meta.js`, `js/screens.js`)
+
+| Lesson | In this game |
+|---|---|
+| **A map that shows the journey** (Candy Crush Saga) | Scrolling map of all 100 levels, with stars, worlds and bosses in view. |
+| **Lives pace the session and give losing a cost** | Five hearts. A loss costs one. One returns every 25 minutes, or refill for 120 pearls. Wins are free, so a player on a roll never stops. |
+| **Sell the continue, at the moment of the near miss** | Out of throws: 3 more for 60 pearls. Shell cracked: revive for 60. The price rises to 100, then 160, within one level. The screen shows how close the player was. |
+| **A win streak that is painful to lose** (Royal Match) | 1, 2 and 3 wins in a row start the next level with a free Spyglass, Bubble and Power conch. A loss resets it, and the lose screen says so. |
+| **Boosters as the everyday sink** | Spyglass, Power conch, Second wind, Bubble. Won from chests and daily gifts, sold three for 90 pearls. |
+| **Always one more bar to fill** | Throws left, stars per world, a star chest every 12 stars, league rank. |
+| **A reason to come back tomorrow** | Seven-day daily gift that restarts if a day is missed. Weekly league with pearl prizes. |
+| **One hard currency, simple packs** | Pearls, from $1.99 to $39.99, and a one-time starter bundle. |
+
+## What is not real yet
+
+- **Payments.** `pay.live` in `js/meta.js` is false. The shop says so and adds pearls for free. Before charging anyone, connect a payment provider and grant purchases from a server; a save file in the browser can be edited by the player.
+- **The league.** The other crabs are computer rivals with scores that grow through the week, and the screen says so. A real leaderboard needs a server.
+- **Progress** is saved in the browser only. Accounts and cloud saves need a server too.
+- **Analytics.** `track()` records level starts, wins, losses, carry-ons and purchases. Set `globalThis.onGameEvent` to send them somewhere.
+
+## Tuning
+
+`node tools/balance.js <from> <to> [skill] [tries]` plays levels with a bot and prints win rate, throws to spare and stars. A bot at skill 0.8 three-stars most of world one, wins about two in three by world four, and rarely beats level 100. Real players will differ, so tune from `track()` data once people are playing: the usual target is that most levels are won on the first or second try and hard levels take three to five.
+
+## Lines this design does not cross
+
+Prices are shown before every spend, nothing is charged without a confirmation, there are no fake timers or fake discounts, and the computer rivals in the league are labelled. Loot-box rules, age ratings and refund law differ by country, so check them before launch.

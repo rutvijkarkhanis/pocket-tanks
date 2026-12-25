@@ -1,10 +1,11 @@
 import { clamp, rad } from './util.js';
-import { Terrain, W } from './terrain.js';
+import { W } from './terrain.js';
 import { ITEMS } from './items.js';
 
 export const DT = 1 / 60;
 export const REACH = 130;       // how far a crab may scuttle each turn
 export const CRAB_R = 25;       // hit circle, centred 20 above the feet
+export const TARGET_R = 18;     // targets: hit circle centred 16 above their base
 const G = 420;
 const DRAG = 1.15;              // water resistance on thrown things
 const CURRENT = 190;            // push of a full-strength current
@@ -12,7 +13,7 @@ const SKIP_SLOPE = Math.tan(rad(30));
 const SKIP_SPEED = 240;
 
 /**
- * The physical state of a duel. No drawing, no turns, no randomness: the same
+ * The physical state of a level. No drawing, no turns, no randomness: the same
  * throw always lands in the same place, so the CPU can plan on a clone of it.
  * Things worth seeing or hearing are pushed to `events`.
  */
@@ -20,18 +21,29 @@ export class World {
   constructor(terrain, crabs) {
     this.terrain = terrain;
     this.crabs = crabs;
+    this.targets = [];        // { kind, x, y, hp }
     this.water = 700;
     this.current = 0;
+    this.amp = 1;             // strength of the throw in flight (Power conch)
     this.shots = [];
     this.pending = [];
     this.events = [];
-    this.dealt = [0, 0];      // damage taken by each crab since the last throw
-    this.nearest = [1e9, 1e9]; // closest blast to each crab since the last throw
     this.lite = false;        // clones skip slumping and crab movement
+    this.tally();
+  }
+
+  /** Reset what the last throw achieved. */
+  tally() {
+    this.dealt = [0, 0];       // damage taken by each crab
+    this.nearest = [1e9, 1e9]; // closest blast to each crab
+    this.broke = 0;            // targets destroyed
+    this.tdealt = 0;           // damage done to targets
+    this.tnear = 1e9;          // closest blast to any target
   }
 
   clone() {
     const w = new World(this.terrain.clone(), this.crabs.map((c) => ({ ...c })));
+    w.targets = this.targets.map((t) => ({ ...t }));
     w.water = this.water;
     w.current = this.current;
     w.lite = true;
@@ -41,10 +53,10 @@ export class World {
   emit(type, data) { if (!this.lite) this.events.push({ type, ...data }); }
   submerged(c) { return c.y - 22 > this.water; }
 
-  throwItem(i, kind, angle, power) {
-    this.dealt = [0, 0];
-    this.nearest = [1e9, 1e9];
-    const c = this.crabs[i], a = rad(angle), v = 150 + power * 7.8;
+  throwItem(i, kind, angle, power, amp = 1) {
+    this.tally();
+    this.amp = amp;
+    const c = this.crabs[i], a = rad(angle), v = 150 + power * 7.8, k = c.size || 1;
     this.emit('throw', { kind, who: i });
     if (ITEMS[kind].self) {
       const was = c.hp;
@@ -52,7 +64,7 @@ export class World {
       this.emit('heal', { who: i, n: Math.round(c.hp - was), x: c.x, y: c.y });
       return;
     }
-    this.spawn(kind, i, c.x + Math.cos(a) * 32, c.y - 24 - Math.sin(a) * 32, Math.cos(a) * v, -Math.sin(a) * v);
+    this.spawn(kind, i, c.x + Math.cos(a) * 32 * k, c.y - (24 + Math.sin(a) * 32) * k, Math.cos(a) * v, -Math.sin(a) * v);
   }
 
   spawn(kind, owner, x, y, vx, vy) {
@@ -62,6 +74,10 @@ export class World {
   get busy() { return this.shots.length > 0 || this.pending.length > 0; }
 
   step(dt = DT) {
+    for (const t of this.targets) {
+      const floor = this.terrain.at(t.x);
+      t.y = t.kind === 'buoy' ? Math.min(this.water + 6, floor) : floor;
+    }
     for (const p of this.pending) p.t -= dt;
     const due = this.pending.filter((p) => p.t <= 0);
     if (due.length) {
@@ -133,11 +149,14 @@ export class World {
       }
     }
 
-    for (let i = 0; i < 2; i++) {
-      const c = this.crabs[i];
+    const size = it.size || 8;
+    for (let i = 0; i < this.crabs.length; i++) {
+      const c = this.crabs[i], k = c.size || 1;
       if (i === s.owner && s.age < 0.35) continue;
-      if (Math.hypot(s.x - c.x, s.y - (c.y - 20)) < CRAB_R + (it.size || 8)) return this.impact(s, true);
+      if (Math.hypot(s.x - c.x, s.y - (c.y - 20 * k)) < CRAB_R * k + size) return this.impact(s, true);
     }
+    for (const t of this.targets)
+      if (Math.hypot(s.x - t.x, s.y - (t.y - 16)) < TARGET_R + size) return this.impact(s, true);
     if (s.mode !== 'drill' && s.y >= this.terrain.at(s.x)) return this.impact(s, false);
     return s.x > -300 && s.x < W + 300 && s.age < 12;
   }
@@ -185,6 +204,8 @@ export class World {
           this.crabs.forEach((c, i) => {
             if (c.y > this.water + 4 && Math.abs(c.x - s.x) < 330) this.hurt(i, 26);
           });
+          for (const t of [...this.targets])
+            if (t.y > this.water + 4 && Math.abs(t.x - s.x) < 330) this.crack(t, 26, s.owner);
         }
         return false;
       }
@@ -201,31 +222,52 @@ export class World {
   blast(s, x, y) {
     const it = ITEMS[s.kind], owner = this.crabs[s.owner];
     const extra = s.skips * (it.bonus || 0) * (owner.shell === 'moon' ? 2 : 1);
-    const dmg = it.dmg * (it.dry && !s.wet ? it.dry : 1) + extra;
-    this.terrain.carve(x, y, it.soft ? it.r * 0.3 : it.r * 0.8);
-    this.emit('boom', { x, y, r: it.r, kind: s.kind, wet: y > this.water });
+    const dmg = (it.dmg * (it.dry && !s.wet ? it.dry : 1) + extra) * this.amp * (owner.atk ?? 1);
+    const r = it.r * (this.amp > 1 ? 1.25 : 1);
+    this.terrain.carve(x, y, it.soft ? r * 0.3 : r * 0.8);
+    this.emit('boom', { x, y, r, kind: s.kind, wet: y > this.water });
     this.crabs.forEach((c, i) => {
-      const dx = c.x - x, dy = c.y - 20 - y, d = Math.max(0, Math.hypot(dx, dy) - CRAB_R);
+      const k = c.size || 1, dx = c.x - x, dy = c.y - 20 * k - y, d = Math.max(0, Math.hypot(dx, dy) - CRAB_R * k);
       this.nearest[i] = Math.min(this.nearest[i], d);
-      if (d >= it.r) return;
-      const f = 1 - (d / it.r) ** 1.5;
+      if (d >= r) return;
+      const f = 1 - (d / r) ** 1.5;
       this.hurt(i, dmg * f, s.skips);
-      const l = Math.hypot(dx, dy) || 1, k = it.knock * f;
-      c.vx += (dx / l) * k;
-      c.vy += Math.min(0, (dy / l) * k) - k * 0.45;
+      const l = Math.hypot(dx, dy) || 1, push = (it.knock * f) / k;
+      c.vx += (dx / l) * push;
+      c.vy += Math.min(0, (dy / l) * push) - push * 0.45;
       c.air = true;
     });
+    for (const t of [...this.targets]) {
+      const d = Math.max(0, Math.hypot(t.x - x, t.y - 16 - y) - TARGET_R);
+      this.tnear = Math.min(this.tnear, d);
+      if (d < r) this.crack(t, dmg * (1 - (d / r) ** 1.5), s.owner);
+    }
+  }
+
+  /** Damage a target; kegs blow up when they break. */
+  crack(t, n, owner) {
+    n = Math.round(n);
+    if (n < 1 || t.hp <= 0) return;
+    this.tdealt += Math.min(n, t.hp);
+    t.hp -= n;
+    if (t.hp > 0) return this.emit('thud', { x: t.x, y: t.y });
+    this.targets = this.targets.filter((o) => o !== t);
+    this.broke++;
+    this.emit('break', { x: t.x, y: t.y - 16, kind: t.kind });
+    if (t.kind === 'keg') this.blast({ kind: 'keg', owner, skips: 0, wet: true }, t.x, t.y - 16);
   }
 
   hurt(i, n, skips = 0) {
     const c = this.crabs[i];
+    n *= c.armor ?? 1;
     if (c.shell === 'turban') n *= 0.85;
     if (this.submerged(c)) n *= 0.75;
     n = Math.round(n);
     if (n < 1) return;
+    if (c.bubble) { c.bubble = false; this.emit('pop', { x: c.x, y: c.y - 30 }); return; }
     c.hp = Math.max(0, c.hp - n);
     this.dealt[i] += n;
-    this.emit('hurt', { who: i, n, skips, x: c.x, y: c.y - 50 });
+    this.emit('hurt', { who: i, n, skips, x: c.x, y: c.y - 50 * (c.size || 1) });
   }
 
   stepCrab(c, dt) {

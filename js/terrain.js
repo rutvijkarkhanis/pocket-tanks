@@ -11,6 +11,7 @@ export const COVES = {
   shelf: { name: 'Noon Shelf', tip: 'Stone steps under the sand' },
   reach: { name: 'Ember Reach', tip: 'A wide, deep channel' },
   pool:  { name: 'Moon Pool', tip: 'A sea stack blocks the flat shot' },
+  gut:   { name: 'Thunder Gut', tip: 'Two spires and a storm overhead' },
 };
 
 const bump = (x, c, w) => Math.exp(-(((x - c) / w) ** 2));
@@ -22,11 +23,13 @@ const bump = (x, c, w) => Math.exp(-(((x - c) / w) ** 2));
 export class Terrain {
   constructor(sand, rock) { this.sand = sand; this.rock = rock; this.moving = false; }
 
-  static make(cove, seed) {
+  /** vary: add seeded humps and hollows, so levels in one cove differ. */
+  static make(cove, seed, vary = false) {
     const r = rng(seed);
     const p = [r(), r(), r(), r()].map((v) => v * 6.28);
     const sand = new Float32Array(N), rock = new Float32Array(N);
     const mid = 800 + (r() - 0.5) * 120;
+    const feats = vary ? Array.from({ length: 1 + ((r() * 2) | 0) }, () => ({ c: 430 + r() * 740, w: 60 + r() * 90, h: (r() - 0.35) * 150 })) : [];
     for (let i = 0; i < N; i++) {
       const x = i * COL;
       const wob = Math.sin(x / 90 + p[0]) * 9 + Math.sin(x / 43 + p[1]) * 4 + Math.sin(x / 210 + p[2]) * 16;
@@ -41,13 +44,19 @@ export class Terrain {
       } else if (cove === 'reach') {
         y = 830 - 290 * bump(x, 170, 250) - 290 * bump(x, 1430, 250);
         k = y + 95;
+      } else if (cove === 'gut') {
+        y = 800 - 235 * bump(x, 190, 215) - 235 * bump(x, 1410, 215);
+        const spires = 330 * Math.exp(-(((x - mid + 270) / 46) ** 4)) + 250 * Math.exp(-(((x - mid - 250) / 40) ** 4));
+        k = Math.min(y + 65, 815 - spires + Math.sin(x / 7) * 3);
       } else {
         y = 790 - 210 * bump(x, 240, 240) - 210 * bump(x, 1360, 240);
         const stack = 800 - 340 * Math.exp(-(((x - mid) / 58) ** 4));
         k = Math.min(y + 70, stack + Math.sin(x / 9) * 4);
       }
       rock[i] = clamp(k, 0, 880);
-      sand[i] = Math.min(y + wob, rock[i]);
+      let f = 0;
+      for (const q of feats) f += q.h * bump(x, q.c, q.w);
+      sand[i] = Math.max(150, Math.min(y + wob - f, rock[i]));
     }
     const t = new Terrain(sand, rock);
     for (let i = 0; i < 400 && t.slump(); i++);

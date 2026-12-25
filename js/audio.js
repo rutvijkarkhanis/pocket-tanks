@@ -54,6 +54,11 @@ const SOUNDS = {
   tide: (e) => hiss(e.up ? 400 : 1300, 1.2, 0.16, 'bandpass', e.up ? 1300 : 400),
   turn: () => tone(520, 660, 0.12, 0.1, 'triangle'),
   tap: () => tone(660, 760, 0.05, 0.1, 'triangle'),
+  break: () => { hiss(1800, 0.25, 0.5, 'bandpass', 500); tone(330, 110, 0.18, 0.3, 'square'); },
+  pop: () => tone(500, 1500, 0.12, 0.25),
+  coin: () => [988, 1319].forEach((f, i) => tone(f, f, 0.16, 0.14, 'square', i * 0.07)),
+  star: (e) => tone(660 * 1.26 ** (e.n || 0), 660 * 1.26 ** (e.n || 0), 0.3, 0.2, 'triangle'),
+  lose: () => [392, 330, 262].forEach((f, i) => tone(f, f * 0.97, 0.35, 0.18, 'triangle', i * 0.16)),
   over: () => [392, 494, 587, 784].forEach((f, i) => tone(f, f, 0.35, 0.2, 'triangle', i * 0.13)),
 };
 export function play(type, e = {}) {
