@@ -42,7 +42,7 @@ export const joined = (id, s = save) => !CREW[id].after || s.stars[CREW[id].afte
 // ---- save file ----------------------------------------------------------------
 const KEY = 'high-tide-grudge.v1';
 const fresh = () => ({
-  crab: 'pip', picks: [], battle: [], seen: {}, muted: false, level: 1, stars: {}, pearls: 150,
+  crab: 'pip', picks: [], battle: [], helpers: [], seen: {}, muted: false, relaxed: false, level: 1, stars: {}, pearls: 150,
   boosts: { spy: 2, power: 1, again: 1, quake: 1 },
   hearts: MAX_HEARTS, heartAt: 0, streak: 0, chests: 0,
   daily: { day: 0, last: '' }, league: { week: 0, pts: 0 }, starter: false,
@@ -56,7 +56,7 @@ export function load(raw) {
   if (raw?.shell === 'turban' && raw.crab === undefined) raw.crab = 'marina'; // shells became characters
   for (const k in base) {
     const v = raw?.[k], d = base[k];
-    if (Array.isArray(d)) { if (Array.isArray(v)) base[k] = [...new Set(v)].filter((w) => HAND_ITEMS.includes(w)).slice(0, 3); continue; }
+    if (Array.isArray(d)) { if (Array.isArray(v)) base[k] = [...new Set(v)].filter((w) => (k === 'helpers' ? CREW[w] : HAND_ITEMS.includes(w))).slice(0, 3); continue; }
     if (k === 'seen') { for (const n in v) if (v[n] === 1) d[n] = 1; continue; }
     if (typeof d === 'object') { for (const j in d) if (typeof v?.[j] === typeof d[j]) d[j] = v[j]; if (k === 'stars' && v) for (const n in v) if (v[n] >= 1 && v[n] <= 3) d[n] = v[n]; }
     else if (typeof v === typeof d && (typeof v !== 'number' || Number.isFinite(v))) base[k] = v;

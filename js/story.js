@@ -12,6 +12,11 @@ export const before = {
     ['marina', 'They came in on last night’s tide with forts and a stack of paper. They are calling it an eviction.'],
     ['pip', 'Fine. Two can play at that. Pass me something heavy.'],
   ],
+  3: [
+    ['marina', 'Pip. PIP. Stop admiring your aim and look at the water.'],
+    ['pip', 'Is that a wave?'],
+    ['marina', 'That is not a wave. That is all of them. Throw things. Do not stop throwing things.'],
+  ],
   10: [
     [0, 'Ah. The previous tenant. Lovely place. Bit of a draught.'],
     ['pip', 'That is my toothbrush, Barnaby.'],
@@ -61,6 +66,11 @@ export const before = {
     [6, 'I see your past, little crab. You left the back door open.'],
     ['pip', 'It was hot!'],
     [6, 'I also see your future. It is mostly me, winning.'],
+  ],
+  71: [
+    ['wink', 'Good news. They have stopped coming from the right.'],
+    ['clawdia', 'And the bad news?'],
+    ['wink', 'They have stopped ONLY coming from the right.'],
   ],
   80: [
     [7, 'Gate’s mine. Built it, bolted it, sat on it. Nobody opens it but the Queen.'],

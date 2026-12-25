@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>High Tide Grudge</title>
-<meta name="claude:search" content="A slingshot artillery game about hermit crabs evicted from Shell Lane, with a five-chapter story, six playable crabs, 15 weapons and 100 levels. Players pick a crab and weapons, pull back to throw, topple wood, stone and glass forts, and dodge squatters and bosses who throw back while the tide changes the physics. One-on-one battles online by room code, on one screen or against the computer.">
+<meta name="claude:search" content="A slingshot artillery game about hermit crabs evicted from Shell Lane, with a five-chapter story, six playable crabs who also fight beside you, 17 weapons and 100 levels. Players pick a crab and weapons, pull back to throw, topple wood, stone and glass forts, and dodge squatters and bosses who throw back while the tide changes the physics. Real-time surge levels send three tides of squatters up the beach. One-on-one battles online by room code, on one screen or against the computer.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#2f9aa3">
 <meta name="mobile-web-app-capable" content="yes">
@@ -22,7 +22,7 @@
   <div class="plate" id="plate0"><b></b><div class="hp"><i></i></div><span></span></div>
   <div id="mid">
     <div id="tide" role="img"></div>
-    <div id="throws"><b id="throwsN"></b><span>throws</span></div>
+    <div id="throws"><b id="throwsN"></b><span id="throwsL">throws</span></div>
   </div>
   <div class="plate right" id="plate1"><b></b><div class="hp"><i></i></div><span></span></div>
 </header>
@@ -31,6 +31,8 @@
 <p id="toast" role="status" aria-live="polite"></p>
 
 <section id="controls" hidden aria-label="Your turn">
+  <div id="clock" hidden><i></i></div>
+  <div id="helpers" aria-label="Crew"></div>
   <div id="hand" role="radiogroup" aria-label="What to throw"></div>
   <div id="walk"><button id="left" aria-label="Walk left"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><button id="right" aria-label="Walk right"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button><div><i id="energy"></i></div></div>
   <div id="boosts" aria-label="Boosters"></div>
@@ -67,12 +69,17 @@
     <li><b>Throw.</b> Touch anywhere, pull back like a slingshot, and let go. A longer pull throws harder. Let go close to where you started to cancel.</li>
     <li><b>Evict the squatters.</b> Knock out every rival crab before your throws run out. Knock the fort down on them: falling blocks crush what they land on, and stone lands hardest.</li>
     <li><b>Mind the red ring.</b> Squatters throw back after your turn, and the ring shows where. Walk clear with the arrows, or knock out the crab marked with a ! before it can throw.</li>
+    <li><b>Beat the clock.</b> The bar above the controls is your time to throw. Let it run out and they go first.</li>
+    <li><b>Surges.</b> No turns here: squatters come up the beach in three tides and you throw as fast as you can reload. Weapons recharge instead of running out. The last tide is a mob.</li>
+    <li><b>Call your crew.</b> Bring two friends into every level. Tap one to use their power: once a level in turns, whenever they are charged in a surge.</li>
     <li><b>Go for combos.</b> Break four things with one throw and you win the throw back. Kegs blow up their neighbours.</li>
     <li><b>Pick your weapons.</b> Choose three before each match; each has only a few throws. Your crab always carries its own favourite too, and pebbles never run out. Whelks chew wood, coconuts and anchors crack stone, eggs and skimmers smash glass.</li>
     <li><b>Read the tide.</b> The chart up top shows the water for the next five throws. Things under water slow down and drift, and a flat stone skips off the surface.</li>
     <li><b>Hearts.</b> Losing a level costs a heart. One grows back every 25 minutes.</li>
   </ul>
-  <p class="note">On a keyboard: arrows aim, A and D walk, 1 to 5 choose, Space throws. Hold Shift to aim finely.</p>
+  <p class="note">On a keyboard: arrows aim, A and D walk, 1 to 5 choose, Q and E call your crew, Space throws. Hold Shift to aim finely.</p>
+  <button id="relaxed" aria-pressed="false">Relaxed pace: off</button>
+  <p class="note">Relaxed pace stops the clock and slows surges down.</p>
   <button class="big" id="helpClose"><b>Got it</b></button>
 </dialog>
 

@@ -52,6 +52,8 @@ export class Game {
     this.synced = true;       // online: both phones agree on how the last throw ended
     this.threats = [];        // raids: where squatters will throw after this turn, [{ from, x }]
     this.countering = false;
+    this.limit = players[0].cpu === null && level?.clock || 0; // seconds to throw before the turn is lost, or 0 for no clock
+    this.helpers = (level && players[0].helpers || []).map((id, i) => ({ id, charge: 1, toss: 1.5 + i * 1.7 }));
     this.swing = this.random() * 6.28;
     this.tides = [];
     this.hands = players.map((p, i) => this.arm(p, i));
@@ -105,7 +107,8 @@ export class Game {
     if (!this.level || crabs[next].hp > 0) this.active = next; // a beaten guard sits out
     this.world.current = this.tide(this.turn).cur;
     const c = this.me;
-    c.energy = REACH * (c.perk === 'can' ? 1.6 : 1);
+    c.energy = c.held ? 0 : REACH * (c.perk === 'can' ? 1.6 : 1);
+    c.held = false;
     const mend = Math.min((c.perk === 'cup' ? 3 : 0) + c.regen, c.max - c.hp);
     if (mend > 0) {
       c.hp += mend;
@@ -124,6 +127,7 @@ export class Game {
     this.time = 0;
     this.plan = null;
     this.wander = null;
+    if (this.muzzled && this.active) { this.muzzled = false; this.world.emit('slow', { who: this.active, whistle: true }); return this.ebb(); } // Marina's whistle
     if (this.level?.counter) this.menace();
     this.world.emit('turn', { who: this.active, storm: !this.level && this.round === STORM_ROUND });
   }
@@ -140,6 +144,45 @@ export class Game {
       const from = crabs.splice((this.random() * crabs.length) | 0, 1)[0];
       this.threats.push({ from, x: clamp(x + [0, side * 95, -side * 170][this.threats.length], 40, 1560), dmg });
     }
+  }
+
+  /** Can this squatter still make the throw it was planning? */
+  armed(t) { return this.world.blocks.includes(t.from) && !t.from.held; }
+
+  /** Where helper i stands. */
+  helperX(i) { return Math.max(30, this.level.spawn[0] - 66 - i * 48); }
+
+  /**
+   * Call on a crew member. In a turn each can be called once a level and it costs no throw;
+   * in a surge they recharge. Returns false if they are not ready.
+   */
+  assist(i) {
+    const h = this.helpers[i], w = this.world;
+    if (!h || h.charge < 1 || this.phase !== 'aim' || this.active !== 0) return false;
+    const near = w.targets(), live = this.surge, me = w.crabs[0];
+    h.charge = 0; h.threw = this.time;
+    if (!live) w.tally();
+    w.amp = 1; w.thrower = 0;
+    w.emit('assist', { who: h.id, i });
+    if (h.id === 'pip') for (let k = 0; k < (live ? 7 : 3) && near.length; k++) w.lob('pebble', this.helperX(i) + k * 6, near[k % near.length]);
+    else if (h.id === 'marina') {
+      w.shove(0, live ? 330 : 150, 2);
+      this.threats = [];
+      if (!live && w.crabs[1]) this.muzzled = true;
+    } else if (h.id === 'flint') near.slice(0, live ? 4 : 2).forEach((t, k) => w.pending.push({ t: 0.15 + k * 0.2, kind: 'anchor', owner: 0, x: t.x, y: t.y - 420, vx: 0, vy: 60 }));
+    else if (h.id === 'clawdia') { const n = Math.min(35, me.max - me.hp); me.hp += n; w.emit('heal', { who: 0, n: Math.round(n), x: me.x, y: me.y }); }
+    else if (h.id === 'tango') { if (live) this.rush = 5; else this.again = true; }
+    else for (const t of near) w.strike(t, live ? 16 : t.o.goal ? 8 : 16);
+    if (!live) { this.free = true; this.phase = 'flight'; this.time = 0; }
+    return true;
+  }
+
+  /** The clock ran out: you keep the throw, but they do not wait for you. */
+  stall() {
+    this.world.tally();
+    this.world.emit('slow', { who: 0 });
+    this.stalled = true;
+    this.phase = 'settle'; this.time = 0;
   }
 
   /** Is this booster switched on right now? */
@@ -217,6 +260,7 @@ export class Game {
     this.time += dt;
     const w = this.world;
     if (this.phase === 'aim' && this.players[this.active].cpu !== null) this.stepCpu(dt);
+    else if (this.limit && this.active === 0 && this.phase === 'aim' && this.time > this.limit) this.stall();
     w.step(dt);
     if (this.phase === 'flight' && !w.busy) { this.phase = 'settle'; this.time = 0; }
     else if (this.phase === 'settle' && this.time > 0.35 && (w.still || this.time > 4)) {
@@ -240,13 +284,15 @@ export class Game {
       }
       if (this.checkOver()) return;
       if (this.free) { this.free = false; this.phase = 'aim'; this.time = 0; return; } // after a Tremor
-      if (this.again && this.active === 0) { // Second wind: same crab, same tide
+      const slow = this.stalled; this.stalled = false;
+      if (this.again && this.active === 0 && !slow) { // Second wind: same crab, same tide
         this.again = false; this.bonus = true;
         this.phase = 'aim'; this.time = 0; this.plan = null;
         w.emit('turn', { who: 0, bonus: true });
         return;
       }
-      const live = this.threats.filter((t) => w.blocks.includes(t.from));
+      const live = this.threats.filter((t) => this.armed(t));
+      for (const b of w.blocks) b.held = false;
       this.threats = [];
       if (live.length) {
         w.tally();

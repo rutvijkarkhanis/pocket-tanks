@@ -1,4 +1,5 @@
-import { Game, LOW, HIGH } from './game.js';
+import { LOW, HIGH } from './game.js';
+import { newGame } from './surge.js';
 import { Renderer } from './render.js';
 import { ITEMS, BOOSTS } from './items.js';
 import { CREW } from './characters.js';
@@ -25,7 +26,7 @@ const AIM_TIME = 45;               // seconds to throw in an online battle
 
 function begin(setup) {
   const seed = setup.level ? setup.level.seed : setup.seed ?? (Math.random() * 1e9) | 0;
-  game = new Game({ cove: setup.cove, players: setup.players, level: setup.level || null, seed });
+  game = newGame({ cove: setup.cove, players: setup.players, level: setup.level || null, seed });
   view.reset(setup.cove, seed, setup.level?.frame);
   dragging = null; hurry = false; walking = 0; ended = false; shown = '';
 }
@@ -48,6 +49,10 @@ function startMatch(setup) {
   document.body.classList.remove('menu');
   $('top').hidden = $('controls').hidden = $('quit').hidden = false;
   $('boosts').hidden = $('throws').hidden = !setup.level;
+  $('tide').hidden = !!game.surge;
+  $('helpers').hidden = !game.helpers.length;
+  $('clock').hidden = true;
+  drawHelpers();
   $('emotes').hidden = !setup.online;
   setup.players.forEach((p, i) => document.documentElement.style.setProperty(`--p${i}`, paint(p.color ?? i).body));
   if (setup.players.length < 2) document.documentElement.style.setProperty('--p1', paint(1).body);
@@ -59,7 +64,8 @@ function startLevel(n) {
   // A win streak starts you with free boosters, which is what makes it hurt to lose.
   if (save.streak >= 1) game.spy = true;
   if (save.streak >= 2) game.amp = true;
-  if (save.streak >= 3) game.throwsLeft++;
+  if (save.streak >= 3) { if (game.surge) game.me.hp = game.me.max = 120; else game.throwsLeft++; }
+  if (save.relaxed) game.limit = 0;
   meta.track('level_start', { n, streak: save.streak });
 }
 async function finish() {
@@ -192,8 +198,8 @@ function drawTide() {
 function drawHand() {
   const p = game.players[game.active], i = match.online ? match.me : p.cpu === null ? game.active : 0, hand = game.hands[i];
   radios($('hand'), hand.map((_, n) => n), game.picked[i], (b, n) => {
-    b.append(picture(46, 46, 1.45, (c) => drawItem(c, hand[n])), ...(n ? [String(game.ammo[i][hand[n]])] : []));
-    b.setAttribute('aria-label', `${ITEMS[hand[n]].name}${n ? `, ${game.ammo[i][hand[n]]} left` : ''}`); b.title = ITEMS[hand[n]].tip;
+    b.append(picture(46, 46, 1.45, (c) => drawItem(c, hand[n])), ...(n && !game.surge ? [String(game.ammo[i][hand[n]])] : []));
+    b.setAttribute('aria-label', `${ITEMS[hand[n]].name}${n && !game.surge ? `, ${game.ammo[i][hand[n]]} left` : ''}`); b.title = ITEMS[hand[n]].tip;
   }, (n) => pick(n));
 }
 function drawBoosts() {
@@ -207,21 +213,39 @@ function drawBoosts() {
     return b;
   }));
 }
+function drawHelpers() {
+  $('helpers').replaceChildren(...game.helpers.map((h, i) => {
+    const b = document.createElement('button'), who = CREW[h.id];
+    b.append(screens.portrait(who, 52, 48, 0.58));
+    b.title = `${who.power}: ${who.does}`;
+    b.setAttribute('aria-label', `${who.name}: ${who.power}. ${who.does}`);
+    b.onclick = () => call(i);
+    return b;
+  }));
+}
+function call(i) {
+  const h = game.helpers[i];
+  if (!match || !h || !game.human) return;
+  if (h.charge < 1) return banner(game.surge ? `${CREW[h.id].name} is getting their breath back` : `${CREW[h.id].name} has already helped this level`);
+  if (game.assist(i)) { dragging = null; banner(`${CREW[h.id].power}!`); }
+}
 function useBoost(k) {
   if (!game.human || game.active !== 0) return;
   if (game.has(k)) return banner(`${BOOSTS[k].name} is already on`);
   if (save.boosts[k] < 1) return screens.shop(() => (shown = ''));
-  if (k === 'quake' && !game.world.blocks.length) return banner('Nothing here to shake');
+  if (k === 'quake' && !game.surge && !game.world.blocks.length) return banner('Nothing here to shake');
   game.use(k); meta.useBoost(k); play('pop');
   banner(`${BOOSTS[k].name}: ${BOOSTS[k].tip}`);
 }
 /** Refresh the DOM only when something it shows has changed. */
 function sync() {
   const w = game.world, L = match.level, flags = Object.keys(BOOSTS).map((k) => [save.boosts[k], game.has(k)]);
-  const key = [game.turn, game.phase, game.picked, game.hands, w.crabs.map((c) => c.hp), w.left, game.throwsLeft, flags, game.threats.length].join('|');
+  const key = [game.turn, game.phase, game.picked, game.hands, w.crabs.map((c) => c.hp), w.left, game.throwsLeft, flags, game.threats.length, game.wave, game.done, game.helpers.map((h) => h.charge >= 1)].join('|');
   if (key !== shown) {
     shown = key;
-    drawTide(); drawHand();
+    if (!game.surge) drawTide();
+    drawHand();
+    game.helpers.forEach((h, i) => $('helpers').children[i].classList.toggle('ready', h.charge >= 1));
     if (L) drawBoosts();
     const plate = (i, name, part, text) => {
       const p = $('plate' + i);
@@ -232,12 +256,19 @@ function sync() {
     };
     w.crabs.forEach((c, i) => plate(i, match.players[i].name, c.hp / c.max, `Shell ${Math.round(c.hp)} of ${c.max}`));
     if (game.goal === 'raid') plate(1, 'Squatters', w.left / game.total, `${w.left} of ${game.total} left`);
-    $('throwsN').textContent = Math.max(0, game.throwsLeft);
-    $('throws').classList.toggle('low', game.throwsLeft <= 2);
+    if (game.surge) plate(1, game.wave === 2 ? 'King Tide' : 'Surge', 1 - game.progress, `${game.total - game.done} still to come`);
+    $('throwsN').textContent = game.surge ? `${game.wave + 1}/${L.waves.length}` : Math.max(0, game.throwsLeft);
+    $('throwsL').textContent = game.surge ? 'tide' : 'throws';
+    $('throws').classList.toggle('low', game.surge ? game.wave === L?.waves.length - 1 : game.throwsLeft <= 2);
     $('controls').classList.toggle('wait', !game.human);
     $('hand').inert = $('walk').inert = $('boosts').inert = !game.human;
   }
   if (game.human) $('energy').style.width = Math.max(0, game.me.energy / (REACH * (game.me.perk === 'can' ? 1.6 : 1))) * 100 + '%';
+  if (game.surge) [...$('hand').children].forEach((b, n) => b.style.setProperty('--cool', n ? game.coolOf(game.hands[0][n]).toFixed(3) : 0));
+  game.helpers.forEach((h, i) => $('helpers').children[i].style.setProperty('--cool', (1 - h.charge).toFixed(3)));
+  const ticking = !!game.limit && game.human && game.active === 0;
+  $('clock').hidden = !ticking;
+  if (ticking) { const f = 1 - game.time / game.limit; $('clock').firstElementChild.style.width = f * 100 + '%'; $('clock').classList.toggle('low', f < 0.3); }
   const left = match.online && game.human ? Math.ceil(AIM_TIME - game.time) : 99;
   if (left <= 10 && left !== warned) banner(`Throw in ${left}`);
   warned = left;
@@ -254,10 +285,11 @@ function banner(text) {
 const ARM = 26;                    // pixels of pull before a release counts as a throw
 const pick = (n) => {
   if (!game.human || n >= game.hands[game.active].length) return;
+  if (game.surge && n && game.coolOf(game.hands[0][n]) > 0) return banner(`${ITEMS[game.hands[0][n]].name} is recharging`);
   game.picked[game.active] = n;
-  banner(`${ITEMS[game.kind].name}: ${ITEMS[game.kind].tip}`);
+  if (!game.surge) banner(`${ITEMS[game.kind].name}: ${ITEMS[game.kind].tip}`);
 };
-const fire = () => { if (game.human && !game.me.air) { dragging = null; walking = 0; if (match.online) match.net.send(mine('throw')); game.throwNow(); } };
+const fire = () => { if (game.human && !game.me.air) { dragging = null; walking = 0; if (match.online) match.net.send(mine('throw')); if (game.throwNow() !== false && !game.surge && navigator.vibrate) navigator.vibrate(12); } };
 for (const [id, d] of [['left', -1], ['right', 1]]) {
   $(id).onpointerdown = (e) => { walking = d; e.currentTarget.setPointerCapture(e.pointerId); };
   $(id).onpointerup = $(id).onpointercancel = $(id).onlostpointercapture = () => (walking = 0);
@@ -296,6 +328,7 @@ addEventListener('keydown', (e) => {
   if (k.startsWith('arrow')) { if (tag === 'INPUT') return; held.add(k); e.preventDefault(); }
   else if (k === 'a' || k === 'd') held.add(k);
   else if (k >= '1' && k <= '5') pick(k - 1);
+  else if (k === 'q' || k === 'e') call(k === 'q' ? 0 : 1);
   else if ((k === ' ' || k === 'enter') && tag !== 'BUTTON') { e.preventDefault(); if (!e.repeat) fire(); }
 });
 addEventListener('keyup', (e) => { fine = e.shiftKey; held.delete(e.key.toLowerCase()); });
@@ -319,7 +352,7 @@ function preview() {
   const w = game.world.clone(), pts = [], kind = game.kind, all = game.spy && game.active === 0;
   if (ITEMS[kind].self) return pts;
   w.throwItem(game.active, kind, game.me.angle, game.me.power);
-  for (let i = 0; i < (all ? 700 : game.me.perk === 'sight' ? 108 : 54) && w.shots.length && (all || (w.shots.length === 1 && w.shots[0].kind === kind)); i++) {
+  for (let i = 0; i < (all ? 700 : (game.me.perk === 'sight' ? 108 : 54) * (game.level?.dark ? 0.45 : 1)) && w.shots.length && (all || (w.shots.length === 1 && w.shots[0].kind === kind)); i++) {
     pts.push(w.shots[0].x, w.shots[0].y); w.step(DT);
   }
   return pts;
@@ -330,7 +363,7 @@ let last = performance.now(), owed = 0;
 function frame(now) {
   requestAnimationFrame(frame);
   // Nobody wants to watch a slow lob: everything but aiming runs fast, faster with a finger held down.
-  const speed = !match || game.phase === 'aim' ? 1 : hurry ? 3 : 1.3;
+  const speed = match && game.surge ? (save.relaxed ? 0.65 : 1) : !match || game.phase === 'aim' ? 1 : hurry ? 3 : 1.3;
   owed = Math.min(owed + ((now - last) / 1000) * speed, 0.1);
   last = now;
   const paused = match && !match.online && document.querySelector('dialog[open]');
@@ -346,7 +379,9 @@ function frame(now) {
       if (e.type === 'skip') game.stats[e.who].skips = Math.max(game.stats[e.who].skips, e.n);
       if (!match) continue;
       play(e.type === 'over' && match.level && game.winner !== 0 ? 'lose' : e.type, e);
-      if (e.type === 'turn') {
+      if (e.type === 'surge') banner(e.last ? 'KING TIDE! Everyone at once!' : ['First tide. Here they come', 'Second tide. More of them'][e.n] || 'Here they come');
+      else if (e.type === 'slow') banner(e.whistle ? `Whistle! ${match.players[e.who].name} misses a turn` : 'Too slow! They go first');
+      else if (e.type === 'turn') {
         const p = match.players[e.who];
         banner(e.bonus ? 'Second wind: throw again' : p.cpu !== null || p.remote ? `${p.name} is up to something…` : p.name === 'You' ? (game.threats.length ? 'Your turn. Mind the red ring!' : 'Your turn') : `${p.name}’s turn`);
       }
@@ -372,6 +407,9 @@ if (native) native.addListener('backButton', () => { // Android's back: leave th
   if (match) quit(); else native.exitApp();
 });
 else if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
+$('relaxed').onclick = () => { save.relaxed = !save.relaxed; meta.store(); showRelaxed(); if (match?.level && !game.surge) game.limit = save.relaxed ? 0 : match.level.clock; };
+function showRelaxed() { $('relaxed').setAttribute('aria-pressed', save.relaxed); $('relaxed').textContent = `Relaxed pace: ${save.relaxed ? 'on' : 'off'}`; }
+showRelaxed();
 showMute();
 toMap();
 requestAnimationFrame(frame);

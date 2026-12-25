@@ -4,9 +4,10 @@ import { COVES } from './terrain.js';
 import { LEVELS, WORLDS, goalText, unlockedAt } from './levels.js';
 import { CREW, FOES, PERKS, SPARE, fighter } from './characters.js';
 import { CHAPTERS, before, after } from './story.js';
+import { STAGES, WALKERS } from './stages.js';
 import { PICKS } from './game.js';
 import { connect, cleanCode } from './net.js';
-import { drawCrab, drawItem, drawBoost, drawBlock } from './art.js';
+import { drawCrab, drawItem, drawBoost, drawBlock, drawWalker } from './art.js';
 import { play } from './audio.js';
 import * as meta from './meta.js';
 
@@ -52,7 +53,7 @@ export function radios(box, ids, picked, make, choose) {
   }));
 }
 /** A crab's portrait. who: anything with a shell, hat and colour. */
-const portrait = (who, w, h, scale, opts = {}) => picture(w, h, scale, (c) => { c.translate(-2, h / scale / 2 - 6); drawCrab(c, { shell: who.shell, hat: who.hat, color: who.color, angle: 40, health: 1, t: 0, ...opts }); });
+export const portrait = (who, w, h, scale, opts = {}) => picture(w, h, scale, (c) => { c.translate(-2, h / scale / 2 - 6); drawCrab(c, { shell: who.shell, hat: who.hat, color: who.color, angle: 40, health: 1, t: 0, ...opts }); });
 function show(id, ...kids) {
   const d = $(id);
   d.replaceChildren(...kids.flat().filter(Boolean));
@@ -92,10 +93,10 @@ export function refresh() {
 function node(L, x) {
   const s = save.stars[L.n] || 0, locked = L.n > save.level, boss = L.kind === 'boss';
   const b = el('button', {
-    class: `node ${L.kind}`, style: `--x:${x.toFixed(3)}`,
-    'aria-label': `Level ${L.n}${boss ? ', boss' : L.kind === 'duel' ? ', duel' : L.kind === 'hard' ? ', hard' : ''}${locked ? ', locked' : s ? `, ${s} of 3 stars` : ''}`,
+    class: `node ${L.kind}${L.hard ? ' hard' : ''}`, style: `--x:${x.toFixed(3)}`,
+    'aria-label': `Level ${L.n}${boss ? ', boss' : L.kind === 'duel' ? ', duel' : L.kind === 'surge' ? ', surge' : ''}${L.hard ? ', hard' : ''}${locked ? ', locked' : s ? `, ${s} of 3 stars` : ''}`,
     onclick: () => { play('tap'); intro(L.n); },
-  }, el('b', {}, boss ? `Boss ${L.n}` : String(L.n)), s ? starRow(s) : null);
+  }, el('b', {}, boss ? `Boss ${L.n}` : L.kind === 'surge' ? `Surge ${L.n}` : String(L.n)), s ? starRow(s) : null);
   b.disabled = locked;
   if (L.n === save.level) b.setAttribute('aria-current', 'true');
   return b;
@@ -105,10 +106,11 @@ export function map() {
   $('map').replaceChildren(...WORLDS.map((world, w) => {
     const ls = LEVELS.slice(w * 20, w * 20 + 20), got = ls.reduce((s, L) => s + (save.stars[L.n] || 0), 0);
     const xs = ls.map((_, i) => 0.5 + 0.46 * Math.sin(i * 0.95 + w));
-    const line = `<svg viewBox="0 0 100 ${20 * 64}" preserveAspectRatio="none" aria-hidden="true"><polyline fill="none" vector-effect="non-scaling-stroke" points="${xs.map((x, i) => `${(x * 100).toFixed(1)},${i * 64 + 26}`).join(' ')}"/></svg>`;
+    const line = (part) => `<svg viewBox="0 0 100 ${5 * 64}" preserveAspectRatio="none" aria-hidden="true"><polyline fill="none" vector-effect="non-scaling-stroke" points="${part.map((x, i) => `${(x * 100).toFixed(1)},${i * 64 + 26}`).join(' ')}"/></svg>`;
     return el('section', { class: 'world', style: `--tint:${world.tint}` },
       el('h2', {}, world.name), el('p', {}, `Levels ${w * 20 + 1} to ${w * 20 + 20} · ${got} of 60 stars`),
-      el('div', { class: 'path' }, el('div', { class: 'line', html: line }), ls.map((L, i) => node(L, xs[i]))));
+      [0, 1, 2, 3].map((s) => [el('h3', {}, `Stage ${w * 4 + s + 1}: ${STAGES[w * 4 + s].name}`),
+        el('div', { class: 'path' }, el('div', { class: 'line', html: line(xs.slice(s * 5, s * 5 + 5)) }), ls.slice(s * 5, s * 5 + 5).map((L, i) => node(L, xs[s * 5 + i])))]).flat());
   }));
   const L = LEVELS[save.level - 1], cur = $('map').querySelector('[aria-current]');
   if (cur) $('map').scrollTop = cur.offsetTop + cur.offsetParent.offsetTop - $('map').offsetTop - $('map').clientHeight / 2;
@@ -123,24 +125,29 @@ export async function intro(n, told = false) {
   if (!told && before[n] && !save.seen['b' + n]) { save.seen['b' + n] = 1; meta.store(); await scene(before[n], CHAPTERS.findIndex((c) => c.at === n)); }
   const L = LEVELS[n - 1], best = save.stars[n] || 0, s = Math.min(save.streak, 3), me = campaigner(L);
   const hut = [['wood', -38, -26, 14, 52], ['wood', 38, -26, 14, 52], ['crab', 0, -15, 34, 30], [n > 5 ? 'glass' : 'wood', 0, -58, 106, 12], ['crab', 0, -79, 34, 30]];
-  const art = L.foe
+  const S = STAGES[L.stage], surge = L.goal === 'surge', fresh = surge && S.foe && L.kinds.includes(S.foe) && LEVELS.find((q) => q.kinds?.includes(S.foe)) === L ? S.foe : null;
+  const art = surge
+    ? el('div', { class: 'horde' }, L.kinds.map((k) => picture(72, 76, WALKERS[k].size > 1.5 ? 0.62 : WALKERS[k].fly ? 0.62 : 1, (c) => { c.translate(4, WALKERS[k].size > 1.5 ? 46 : WALKERS[k].fly ? 48 : 30); drawWalker(c, { type: k, size: WALKERS[k].size || 1, dir: -1, t: 0, hp: 1, max: 1, fly: WALKERS[k].fly }, WALKERS[k], true); })))
+    : L.foe
     ? portrait(L.foe, 240, 120, 1.25 * L.foe.size, { angle: 140 })
     : picture(240, 120, 1.25, (c) => hut.forEach(([kind, x, y, w, h], i) => { c.save(); c.translate(x, y + 44); drawBlock(c, { kind, w, h, x: i, shell: i > 3 ? 'cup' : 'can' }); c.restore(); }));
-  art.className = 'art';
+  if (!surge) art.className = 'art';
   const kit = ['pebble', me.sig, ...(L.unlock && L.unlock !== me.sig ? [L.unlock] : []), ...me.picks.filter((k) => k !== L.unlock)].slice(0, PICKS + 2);
   show('sheet',
-    el('p', { class: 'note' }, `${WORLDS[L.world].name} · Level ${n}`),
-    el('h2', {}, L.foe ? L.foe.name : L.count === 1 ? 'Evict the squatter' : 'Evict the squatters'),
+    n % 5 === 1 ? el('div', { class: 'stagecard' }, el('small', {}, `${WORLDS[L.world].name} · Stage ${L.stage + 1}`), el('b', {}, S.name), S.learn) : el('p', { class: 'note' }, `${S.name} · Level ${n}`),
+    el('h2', {}, surge ? (L.hard ? 'Big surge' : 'Surge') : L.foe ? L.foe.name : L.count === 1 ? 'Evict the squatter' : 'Evict the squatters'),
     art,
     el('p', {}, goalText(L)),
     L.foe?.line && el('p', { class: 'note' }, L.foe.line),
-    n === 3 && el('p', {}, el('b', {}, 'They throw back now. '), 'A red ring shows where. Walk out of it, or knock out the crab marked with a ! first.'),
-    el('p', {}, L.kind === 'boss' && el('span', { class: 'tag red' }, 'Boss'), L.kind === 'duel' && el('span', { class: 'tag red' }, 'Duel'), L.kind === 'hard' && el('span', { class: 'tag red' }, 'Hard level'), ' ', L.tag && el('span', { class: 'tag' }, L.tag)),
+    n === 3 && el('p', {}, el('b', {}, 'No turns here. '), 'They come up the beach and you throw as fast as you can. Weapons recharge. Tap your crew when they glow.'),
+    fresh && n > 3 && el('p', {}, el('b', {}, `New: ${WALKERS[fresh].name}. `), WALKERS[fresh].tip),
+    n === 4 && el('p', {}, el('b', {}, 'They throw back now. '), 'A red ring shows where. Walk out of it, or knock out the crab marked with a ! first. And there is a clock now: take too long and they go first.'),
+    el('p', {}, L.kind === 'boss' && el('span', { class: 'tag red' }, 'Boss'), L.kind === 'duel' && el('span', { class: 'tag red' }, 'Duel'), L.hard && el('span', { class: 'tag red' }, 'Hard'), ' ', L.tag && el('span', { class: 'tag' }, L.tag)),
     L.unlock && el('div', { class: 'card' }, picture(46, 46, 1.45, (c) => drawItem(c, L.unlock)), el('div', {}, el('b', {}, `New weapon: ${ITEMS[L.unlock].name}`), ITEMS[L.unlock].tip)),
-    el('div', { class: 'card' }, portrait(me, 46, 46, 0.55), el('div', {}, el('b', {}, me.name), el('span', { class: 'kit' }, kit.map((k) => picture(26, 26, 0.8, (c) => drawItem(c, k))))),
-      button('Change', () => loadout({ title: 'Your crab and weapons', who: save, weapons: unlockedAt(Math.max(save.level, n)), crew: Object.keys(CREW).filter((id) => meta.joined(id)), back: () => { meta.store(); intro(n, true); }, go: () => { meta.store(); intro(n, true); }, goText: 'Done' }))),
-    s > 0 && el('p', {}, el('span', { class: 'tag' }, `${save.streak}-win streak`), ` You start with ${STREAK[s]}.`),
-    el('p', { class: 'note' }, best ? ['Best so far: ', starRow(best), '. '] : '', `Three stars: win with ${L.star[1]} throws to spare.`),
+    el('div', { class: 'card' }, portrait(me, 46, 46, 0.55), el('div', {}, el('b', {}, me.name), el('span', { class: 'kit' }, kit.map((k) => picture(26, 26, 0.8, (c) => drawItem(c, k)))), me.helpers.length ? `With ${me.helpers.map((id) => CREW[id].name).join(' and ')}` : ''),
+      button('Change', () => loadout({ title: 'Your crab and weapons', who: save, backup: true, weapons: unlockedAt(Math.max(save.level, n)), crew: Object.keys(CREW).filter((id) => meta.joined(id)), back: () => { meta.store(); intro(n, true); }, go: () => { meta.store(); intro(n, true); }, goText: 'Done' }))),
+    s > 0 && el('p', {}, el('span', { class: 'tag' }, `${save.streak}-win streak`), ` You start with ${surge && s === 3 ? STREAK[3].replace('an extra throw', '20 extra shell') : STREAK[s]}.`),
+    el('p', { class: 'note' }, best ? ['Best so far: ', starRow(best), '. '] : '', surge ? 'Three stars: finish with three quarters of your shell.' : `Three stars: win with ${L.star[1]} throws to spare.`),
     el('div', { class: 'pair' }, button('Back', () => close('sheet')), button('Play', () => { close('sheet'); api.startLevel(n); }, 'hot')));
 }
 
@@ -176,8 +183,18 @@ const filled = (picks, weapons, sig) => {
   for (const k of [...weapons].reverse()) if (ok.length < PICKS && k !== sig && !ok.includes(k)) ok.push(k);
   return ok.slice(0, PICKS);
 };
+/** Who backs you up: your choice, then whoever joined last. At most two, and never the crab you are playing. */
+const backup = () => { const ok = (id) => id !== save.crab && meta.joined(id); return [...new Set([...save.helpers.filter(ok), ...Object.keys(CREW).reverse().filter(ok)])].slice(0, 2); };
+function backupPicker(again) {
+  const on = backup(), ids = Object.keys(CREW).filter((id) => id !== save.crab && meta.joined(id));
+  return [el('h3', {}, 'Fighting beside you: pick two'), el('div', { class: 'crew' }, ids.map((id) => el('button', { type: 'button', 'aria-pressed': on.includes(id), onclick: () => {
+    play('tap');
+    if (!on.includes(id)) save.helpers = [...on, id].slice(-2);
+    again();
+  } }, portrait(CREW[id], 78, 72, 0.85), CREW[id].power, el('small', {}, CREW[id].does))))];
+}
 /** The player's own fighter for a level. */
-export const campaigner = (L) => fighter(save.crab, filled(save.picks, unlockedAt(Math.max(save.level, L.n)), CREW[save.crab].sig), { name: 'You' });
+export const campaigner = (L) => fighter(save.crab, filled(save.picks, unlockedAt(Math.max(save.level, L.n)), CREW[save.crab].sig), { name: 'You', helpers: backup() });
 
 /** Choose a crab and three weapons. who: { crab, picks }, changed in place. */
 function loadout(o, tip) {
@@ -196,6 +213,7 @@ function loadout(o, tip) {
   } }, picture(46, 46, 1.35, (x) => drawItem(x, k)), ITEMS[k].name, el('small', {}, extra || `×${ITEMS[k].ammo}`));
   show('sheet', el('h2', {}, o.title), crabs,
     el('p', {}, el('b', {}, `${c.name}: `), `${PERKS[c.perk]}. `, el('span', { class: 'note' }, c.line)),
+    ...(o.backup ? backupPicker(again) : []),
     el('h3', {}, `Weapons: ${who.picks.length} of ${PICKS} picked`),
     el('div', { class: 'arsenal' }, kit(c.sig, true, `Always ×${ITEMS[c.sig].ammo}`), weapons.filter((k) => k !== c.sig).map((k) => kit(k, who.picks.includes(k)))),
     el('p', { class: 'note', 'aria-live': 'polite' }, tip ? `${ITEMS[tip].name}: ${ITEMS[tip].tip}` : 'Tap a weapon to pick it. Pebbles never run out, and empty slots are filled for you.'),
@@ -216,9 +234,10 @@ export function win({ L, stars, reward }) {
     victor(CREW[save.crab]),
     starRow(stars, 'huge'),
     el('h2', {}, last ? 'The cove is yours' : ['', 'Scraped through', 'Nicely done', 'Perfect tide'][stars]),
-    el('p', {}, last ? 'Every rival has moved out.' : L.foe ? `${L.foe.name} is looking for a new shell.` : 'Not a squatter left.'),
+    el('p', {}, last ? 'Every rival has moved out.' : L.foe ? `${L.foe.name} is looking for a new shell.` : L.goal === 'surge' ? 'The beach held. All three tides of it.' : 'Not a squatter left.'),
     el('ul', { class: 'rewards' },
       reward.pearls > 0 && el('li', {}, pearls(`+${reward.pearls} pearls`)),
+      reward.first && L.n % 5 === 0 && el('li', {}, el('span', { class: 'tag' }, `Stage ${L.stage + 1} cleared: ${STAGES[L.stage].name}`)),
       joins && el('li', {}, `${joins.name} can now be played`),
       reward.chests.map((k) => el('li', {}, `Star chest opened: ${BOOSTS[k].name}`)),
       el('li', {}, `+${reward.pts} league points`),
@@ -233,9 +252,9 @@ export function win({ L, stars, reward }) {
 }
 
 export function fail({ L, game }) {
-  const ko = game.reason === 'ko', price = meta.carryOnPrice(game.continued), foe = game.world.crabs[1], left = game.world.left;
-  const done = L.goal === 'raid' ? 1 - left / game.total : 1 - foe.hp / foe.max;
-  const near = L.goal === 'raid' ? (left === 1 ? 'Just one squatter left.' : `${left} of ${game.total} squatters left.`) : `${L.foe.name} had ${Math.ceil(foe.hp)} shell left.`;
+  const ko = game.reason === 'ko', price = meta.carryOnPrice(game.continued), foe = game.world.crabs[1], left = game.world.left, surge = L.goal === 'surge';
+  const done = surge ? game.progress : L.goal === 'raid' ? 1 - left / game.total : 1 - foe.hp / foe.max;
+  const near = surge ? `You held out until ${['the first', 'the second', 'the King'][game.wave]} tide, with ${game.total - game.done} still to come.` : L.goal === 'raid' ? (left === 1 ? 'Just one squatter left.' : `${left} of ${game.total} squatters left.`) : `${L.foe.name} had ${Math.ceil(foe.hp)} shell left.`;
   const carryOn = () => {
     if (!meta.spend(price, ko ? 'revive' : 'throws')) return shop(() => fail({ L, game }));
     play('coin'); close('fail'); api.resume();
@@ -245,7 +264,7 @@ export function fail({ L, game }) {
     el('p', {}, done >= 0.75 ? 'So close. ' : '', near),
     el('div', { class: 'meter' }, el('i', { style: `width:${Math.max(4, done * 100)}%` })),
     save.streak > 0 && el('p', {}, el('span', { class: 'tag' }, `${save.streak}-win streak`), ' Giving up ends it.'),
-    el('button', { class: 'big', onclick: carryOn }, el('b', {}, ko ? 'Revive with half your shell' : 'Keep going: 3 more throws'), el('small', {}, pearls(price), ` · you have ${save.pearls}`)),
+    el('button', { class: 'big', onclick: carryOn }, el('b', {}, surge ? 'Revive and push them back' : ko ? 'Revive with half your shell' : 'Keep going: 3 more throws'), el('small', {}, pearls(price), ` · you have ${save.pearls}`)),
     el('div', { class: 'pair' },
       button('Give up', () => { close('fail'); api.giveUp(); }),
       button('Shop', () => shop(() => fail({ L, game })))),
@@ -332,7 +351,7 @@ function daily() {
 /** The crew, and the story so far. */
 function crewSheet() {
   const names = { b: before, a: after };
-  loadout({ title: 'Your crew', who: save, weapons: unlockedAt(save.level), crew: Object.keys(CREW).filter((id) => meta.joined(id)), goText: 'Done',
+  loadout({ title: 'Your crew', who: save, backup: true, weapons: unlockedAt(save.level), crew: Object.keys(CREW).filter((id) => meta.joined(id)), goText: 'Done',
     back: () => { meta.store(); close('sheet'); api.setCrab(); }, go: () => { meta.store(); close('sheet'); api.setCrab(); },
     extra: () => el('div', {}, el('h3', {}, 'The story so far'), el('div', { class: 'chapters' }, CHAPTERS.map((c, i) => {
       const scenes = Object.keys(save.seen).filter((k) => { const n = +k.slice(1); return n >= c.at && n < c.at + 20 && names[k[0]]?.[n]; })

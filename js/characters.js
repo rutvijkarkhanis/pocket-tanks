@@ -15,14 +15,15 @@ export const PERKS = {
   sight: 'Sees twice as far along the throw',
 };
 
+// power, does: what they do when you call on them as a helper (see Game.assist).
 // after: the level you must beat before they join. sig: a weapon they always carry, on top of the ones you pick.
 export const CREW = {
-  pip:     { name: 'Pip', shell: 'moon', perk: 'moon', hat: 'scarf', color: RED, sig: 'skimmer', after: 0, line: 'Went for a swim. Came back homeless.' },
-  marina:  { name: 'Marina', shell: 'turban', perk: 'turban', hat: 'visor', color: TEAL, sig: 'puffer', after: 0, line: 'Lifeguard. Off duty. Still blowing the whistle.' },
-  flint:   { name: 'Old Flint', shell: 'can', perk: 'can', hat: 'patch', color: GOLD, sig: 'anchor', after: 10, line: 'Forty years at sea. Mostly under it.' },
-  clawdia: { name: 'Clawdia', shell: 'cup', perk: 'cup', hat: 'chef', color: PLUM, sig: 'jelly', after: 20, line: 'Runs the best kitchen on the reef. Do not ask what is in it.' },
-  tango:   { name: 'Tango', shell: 'moon', perk: 'fury', hat: 'flower', color: PINK, sig: 'starfish', after: 40, line: 'Takes two to fight. Has been practising alone.' },
-  wink:    { name: 'Wink', shell: 'can', perk: 'sight', hat: 'goggles', color: LIME, sig: 'eel', after: 60, line: 'Saw this coming. Saw you coming, too.' },
+  pip:     { name: 'Pip', shell: 'moon', perk: 'moon', hat: 'scarf', color: RED, sig: 'skimmer', power: 'Stone shower', does: 'Pelts the nearest crabs with pebbles', after: 0, line: 'Went for a swim. Came back homeless.' },
+  marina:  { name: 'Marina', shell: 'turban', perk: 'turban', hat: 'visor', color: TEAL, sig: 'puffer', power: 'Whistle', does: 'Blows everyone back and stops them throwing', after: 0, line: 'Lifeguard. Off duty. Still blowing the whistle.' },
+  flint:   { name: 'Old Flint', shell: 'can', perk: 'can', hat: 'patch', color: GOLD, sig: 'anchor', power: 'Anchors away', does: 'Drops anchors out of the sky', after: 10, line: 'Forty years at sea. Mostly under it.' },
+  clawdia: { name: 'Clawdia', shell: 'cup', perk: 'cup', hat: 'chef', color: PLUM, sig: 'jelly', power: 'Chowder', does: 'Mends 35 of your shell', after: 20, line: 'Runs the best kitchen on the reef. Do not ask what is in it.' },
+  tango:   { name: 'Tango', shell: 'moon', perk: 'fury', hat: 'flower', color: PINK, sig: 'starfish', power: 'Encore', does: 'Your next throw is doubled. In a surge, five seconds with no reload', after: 40, line: 'Takes two to fight. Has been practising alone.' },
+  wink:    { name: 'Wink', shell: 'can', perk: 'sight', hat: 'goggles', color: LIME, sig: 'eel', power: 'Lights on', does: 'Shocks every crab on the beach', after: 60, line: 'Saw this coming. Saw you coming, too.' },
 };
 
 export const FOES = [

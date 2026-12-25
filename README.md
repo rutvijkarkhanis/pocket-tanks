@@ -9,10 +9,14 @@ What makes it its own game:
 - **The tide is the terrain.** The water moves every turn. Under water, throws slow down and drift with the current. A chart shows the next five turns, so you can plan around it.
 - **Skip shots.** A flat, fast throw bounces off the water and gains damage with each skip.
 - **Loose sand.** Craters slump, dunes collapse, sandcastles make cover. Rock stays put.
-- **Pick your weapons.** Choose a crab and three of 15 weapons before each match. Each has a few throws; pebbles never run out. Weapons unlock through the campaign and are all open in battles.
+- **Pick your weapons.** Choose a crab and three of 17 weapons before each match. Each has a few throws; pebbles never run out. Weapons unlock through the campaign and are all open in battles.
 - **Forts that fall.** Wood, stone and glass blocks stack, topple and crush what they land on. Kegs blow up their neighbours. Break four things with one throw and you win the throw back.
 - **Each find suits a material.** Whelks chew wood, coconuts crack stone, eggs and skimmers smash glass, a pufferfish shoves a whole fort over.
 - **Everyone fights back.** Squatters mark a spot and throw at it after your turn: walk clear, or knock the thrower out first. Hired rivals and bosses walk, aim and throw.
+- **Themed stages.** Twenty stages of five levels. Each has one lesson, forts that reward it, and usually a new weapon or a new kind of squatter.
+- **Surges.** Real-time levels: three tides of squatters come up the beach, the last one a mob. Weapons recharge, and you throw as fast as you can.
+- **A crew that fights.** Two friends come to every level. They throw on their own in a surge, and each has a power you call on.
+- **A clock.** In turn-based levels, take too long and they go first. Relaxed pace (in the ? menu) switches it off and slows surges.
 - **A story.** Five chapters about who sold Shell Lane, with four crabs who join along the way.
 - **Battles.** Online with a room code, two players on one phone, or against the computer.
 
@@ -80,6 +84,7 @@ The game has been played in WebKit (Safari's engine) on Linux, and the app build
 | Speed up a throw | Hold a finger down while it flies | |
 | Walk | Hold the arrow buttons | A, D |
 | Choose a find | Tap it | 1 to 5 |
+| Call your crew | Tap their picture | Q, E |
 
 ## Code
 
@@ -87,6 +92,8 @@ The game has been played in WebKit (Safari's engine) on Linux, and the app build
 |---|---|
 | `js/characters.js`, `js/story.js` | The crew, the bosses and the scenes |
 | `js/net.js` | Online rooms |
+| `js/stages.js` | The 20 stage themes and the kinds of squatter in surges |
+| `js/surge.js` | Real-time levels |
 | `js/world.js` | Physics. Deterministic, no drawing, can be cloned |
 | `js/terrain.js` | Sand, rock, slumping and the four coves |
 | `js/items.js` | Every find and shell, as data |

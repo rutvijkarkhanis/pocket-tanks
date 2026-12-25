@@ -84,6 +84,9 @@ const DRAW = {
     c.strokeStyle = '#94a6bb'; c.lineWidth = 2.6; c.beginPath(); c.arc(0, -11, 3.2, 0, TAU); c.stroke();
     shape(c, [[-13, 1], [-6, 3], [-11, 8]], '#36424f'); shape(c, [[13, 1], [6, 3], [11, 8]], '#36424f');
   },
+  kelp(c) { [-0.8, 0, 0.8].forEach((a) => { c.save(); c.rotate(a); line(c, [[0, 10], [-3, 2], [3, -5], [0, -12]], 4, '#2c8a5c'); line(c, [[0, 8], [-2, 2], [2, -5]], 1.4, '#8fe0a8'); c.restore(); }); disc(c, 0, 5, 4.5, '#7c4a21'); },
+  bottle(c) { c.fillStyle = '#8fe0f5bb'; c.beginPath(); c.roundRect(-8, -5, 16, 17, 5); c.fill(); c.fillRect(-3.5, -12, 7, 8); c.fillStyle = '#a56a3a'; c.fillRect(-4, -15, 8, 5); shape(c, [[2, -3], [-5, 4], [-0.5, 4], [-3, 10], [5, 2], [0.5, 2]], '#ffd23f'); },
+  toss(c) { oval(c, 0, 0, 8, 6.5, 0.2, '#6d7b86'); oval(c, -1.5, -2, 4.5, 2.6, 0.2, '#c3ced4'); },
   jelly(c) {
     [-7, -2.5, 2.5, 7].forEach((x, i) => line(c, [[x, 0], [x + 2, 5], [x - 1.5, 9], [x + 1, 13 - (i % 3)]], 2, '#c86bd8'));
     c.fillStyle = '#e58af0'; c.beginPath(); c.arc(0, 0, 11, Math.PI, 0); c.quadraticCurveTo(0, 5, -11, 0); c.fill(); oval(c, -4, -6, 3.5, 2.2, -0.5, '#fbdcff');
@@ -104,6 +107,7 @@ const DRAW = {
 export function drawItem(c, id) { DRAW[id]?.(c); }
 
 const SHELL_ART = {
+  keg(c) { c.save(); c.translate(0, 20); c.scale(1.15, 1.2); drawBlock(c, { kind: 'keg', w: 34, h: 34, y: 0 }); c.restore(); },
   moon(c) {
     disc(c, 0, 0, 25, '#b98560'); disc(c, -2, -3, 21.5, '#e9bf93'); 
     c.strokeStyle = '#9a6244'; c.lineWidth = 3.4; c.beginPath();
@@ -147,6 +151,7 @@ const HATS = {
   admiral(c) { c.fillStyle = '#20386e'; c.beginPath(); c.moveTo(-22, 2); c.quadraticCurveTo(0, -30, 22, 2); c.quadraticCurveTo(0, -5, -22, 2); c.fill(); line(c, [[-20, 1], [0, -4], [20, 1]], 2.6, '#ffd23f'); disc(c, 0, -9, 3, '#ffd23f'); },
   crown(c) { shape(c, [[-14, 2], [-17, -15], [-7, -7], [0, -19], [7, -7], [17, -15], [14, 2]], '#ffd23f'); c.fillStyle = '#e0a800'; c.fillRect(-14, -2, 28, 4); disc(c, 0, -9, 2.6, '#f4543f'); },
 };
+HATS.pot = (c) => { c.fillStyle = '#7b8896'; c.beginPath(); c.roundRect(-17, -17, 34, 19, 4); c.fill(); c.fillStyle = '#a9b5c0'; c.fillRect(-13, -15, 6, 14); line(c, [[-20, 2], [20, 2]], 4, '#4f5b68'); };
 const CRACKS = [
   [[-16, -14], [-8, -8], [-10, 0], [-2, 5]],
   [[10, -20], [6, -10], [12, -4], [7, 6]],
@@ -171,7 +176,7 @@ export function drawCrab(c, o) {
   c.save(); // shell
   c.translate(-11, -31 + bob); c.rotate(o.ko ? -0.5 : 0);
   SHELL_ART[o.shell](c);
-  CRACKS.forEach((k, i) => { if (o.health < [0.7, 0.45, 0.22][i]) { line(c, k, 3.6, '#2a1a1f'); line(c, k.map(([x, y]) => [x + 1.4, y + 1.4]), 1, '#ffffff88'); } });
+  if (o.shell !== 'keg') CRACKS.forEach((k, i) => { if (o.health < [0.7, 0.45, 0.22][i]) { line(c, k, 3.6, '#2a1a1f'); line(c, k.map(([x, y]) => [x + 1.4, y + 1.4]), 1, '#ffffff88'); } });
   if (HATS[o.hat]) { c.translate(...{ moon: [-2, -23], turban: [-9, -31], can: [-6, -21], cup: [-7, -25] }[o.shell]); c.rotate(-0.16); HATS[o.hat](c); }
   c.restore();
 
@@ -212,6 +217,24 @@ export function drawCrab(c, o) {
 }
 
 /** The gull that answers Gull bait. */
+/** A squatter on the move. q: { type, size, dir, t, hp, max, fly, air, stun, tangled, sting } plus its look from WALKERS. */
+export function drawWalker(c, q, look, still = false) {
+  const k = 0.7 * (q.size || 1);
+  c.save(); c.scale(k, k);
+  if (q.air) c.rotate(Math.sin(q.t * 14) * 0.5);
+  if (q.fly) { // hangs from a kite
+    line(c, [[-6, -34], [-10, -78]], 2, '#fff');
+    c.save(); c.translate(-12, -100); c.rotate(Math.sin(q.t * 3) * 0.12);
+    shape(c, [[0, -34], [30, 0], [0, 30], [-30, 0]], '#ffd23f'); shape(c, [[0, -34], [30, 0], [0, 0]], '#f4543f'); shape(c, [[0, 30], [-30, 0], [0, 0]], '#f4543f');
+    line(c, [[-30, 0], [30, 0]], 2, '#7c4a21'); line(c, [[0, -34], [0, 30]], 2, '#7c4a21'); c.restore();
+  }
+  const f = q.hp / q.max;
+  drawCrab(c, { shell: look.shell, hat: look.hat, color: look.color, angle: q.dir > 0 ? 35 : 145, health: f < 0.35 ? 0.2 : f < 0.7 ? 0.5 : 1, t: q.t, walk: !still && !q.stun && !q.fly, look: [q.dir, -0.1], ko: q.stun > 0 && !q.tangled });
+  if (q.tangled) [-14, 0, 14].forEach((x) => line(c, [[x - 8, -2], [x + 4, -14], [x - 5, -26], [x + 6, -38]], 4, '#2c8a5c'));
+  if (q.sting > 0) for (let i = 0; i < 3; i++) disc(c, Math.sin(q.t * 5 + i * 2) * 20, -30 + Math.cos(q.t * 4 + i * 2) * 16, 3, '#e58af0');
+  if (q.stun > 0 && !q.tangled) for (let i = 0; i < 3; i++) { c.save(); c.translate(8 + Math.cos(q.t * 6 + i * 2.1) * 18, -62 + Math.sin(q.t * 6 + i * 2.1) * 5); star(c, 4, 2, 5, '#ffd23f'); c.restore(); }
+  c.restore();
+}
 export function drawGull(c, t, dir) {
   c.save(); c.scale(dir, 1);
   const f = Math.sin(t * 11) * 15;

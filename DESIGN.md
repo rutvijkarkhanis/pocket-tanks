@@ -6,10 +6,10 @@ What the best free-to-play level games do, and how High Tide Grudge uses each id
 
 | Lesson, and who does it well | In this game |
 |---|---|
-| **Short levels with one clear goal** (Angry Birds, Candy Crush) | Every level is "evict these squatters" or "crack this boss" in a set number of throws. About a minute: there is no rival turn to wait for outside boss levels, flight runs at 1.3× speed, and holding a finger down runs it at 3×. |
+| **Short levels with one clear goal** (Angry Birds, Candy Crush) | Every level is "evict these squatters", "crack this boss" or "hold the beach". About a minute: there is no rival turn to wait for outside boss levels, flight runs at 1.3× speed, and holding a finger down runs it at 3×. |
 | **A move limit creates the near miss** (Candy Crush, Royal Match) | The throw limit. Running out with the rival on 10 shell is what makes a player want three more throws. |
-| **Teach one thing at a time** (Mario, Angry Birds) | 12 finds unlock one by one over 66 levels. The level that unlocks a find puts only that find in your hand. |
-| **A rhythm players can feel** (Candy Crush episodes) | Each world of 20 repeats: breather at 1, hard at 7, mid boss at 10, breather at 11, hard at 16, world boss at 20. |
+| **Teach one thing at a time** (Mario, Angry Birds) | Twenty themed stages (`js/stages.js`). A stage opens by naming its lesson and handing you the weapon that suits it, its forts reward that weapon, and its last level is the exam. 16 weapons and seven kinds of squatter arrive one at a time. |
+| **A rhythm players can feel** (Candy Crush episodes) | Each world of 20 repeats: raids, then a surge at 3, 7, 9, 13, 17 and 19, duels at 5 and 15, bosses at 10 and 20. Hard levels are 4, 9, 14, 18 and 19. |
 | **Sawtooth difficulty, not a ramp** (Royal Match) | Rival skill, shell and damage climb across all 100 levels, but hard levels and bosses spike above the line and the level after each boss drops below it. |
 | **Variety from mixing a few rules** (Peggle, Worms) | Five coves, seeded terrain, three tide twists (spring tide, ebb, rip current), five fort plans in wood, stone and glass with kegs that chain, and ten bosses with perks. Falling blocks crush what they land on, and breaking four things with one throw wins the throw back (Angry Birds, Boom Blox). |
 | **Three stars for mastery** (Angry Birds) | Stars come from throws left over, so finished levels are worth replaying. |
@@ -36,7 +36,7 @@ What the best free-to-play level games do, and how High Tide Grudge uses each id
 
 ## Tuning
 
-`node tools/balance.js <from> <to> [skill] [tries]` plays levels with a bot and prints win rate, throws to spare and stars. A bot at skill 0.75 with random weapons wins 180 of 200 runs; at 0.95 it wins level 100 three times in five. Real players will differ, so tune from `track()` data once people are playing: the usual target is that most levels are won on the first or second try and hard levels take three to five.
+`node tools/balance.js <from> <to> [skill] [tries]` plays levels with a bot and prints win rate, throws to spare and stars. For surges the bot throws about as often as a person. At 0.5 it wins nearly every surge in the first two worlds, about two in three in the third, and few in the last. Doing nothing loses every surge within about 75 seconds. In turn-based levels a bot at 0.75 wins about 85% of runs, and the levels it lost were all won by a bot at 0.95. Real players will differ, so tune from `track()` data once people are playing: the usual target is that most levels are won on the first or second try and hard levels take three to five.
 
 ## Lines this design does not cross
 
@@ -55,3 +55,15 @@ What we took from other artillery games, and what we did with it:
 **Nobody stands still.** From level 3, squatters show a red ring where they will throw after your turn (one at first, two from level 30, three from 70). It gives each turn three questions: where do I stand, who do I hit first, and what do I throw? Levels 5 and 15 of each world are duels.
 
 **Characters are never sold for power.** They join by beating levels 10, 20, 40 and 60, and all six are open in battles so friends start level.
+
+## Stages, surges and the crew
+
+**Why surges.** Turn-based levels reward thinking; on their own they let players take as long as they like. Surges are the opposite, and alternating the two keeps both fresh. Lane-defence games such as Plants vs. Zombies show how well a calm first wave, a busier second and a flood at the end work. We kept that shape and nothing else: there are no lanes and nothing to plant. You aim every throw yourself, over ground that craters and slumps, while the sea rises with each tide.
+
+**What makes the last tide chaotic.** It is almost three times the first, comes in packs instead of one by one, and mixes every kind of squatter met so far. Stragglers speed up after ten seconds, so a surge never drags on.
+
+**Each kind asks a different question.** Sprinters: are you quick? Potheads: do you have something heavy? Kite crabs: are you looking up? Lobbers: are you moving? Keg runners: who are they standing next to? The Big One: have you saved anything?
+
+**The crew.** You play one crab and bring two. Knockouts charge their powers, so a player under pressure who keeps hitting gets help sooner. Every new friend changes how all earlier levels can be played.
+
+**Pressure is optional.** Relaxed pace turns the clock off and runs surges at 65% speed, with the same rewards.

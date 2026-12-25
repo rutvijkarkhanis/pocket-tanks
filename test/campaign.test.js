@@ -1,12 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Game } from '../js/game.js';
+import { Surge, newGame } from '../js/surge.js';
+import { STAGES, WALKERS } from '../js/stages.js';
+import { surgeBot } from '../tools/bot.js';
 import { LEVELS, UNLOCKS, levelPlayers } from '../js/levels.js';
 import { fighter, CREW, FOES } from '../js/characters.js';
 import { before, after, CHAPTERS } from '../js/story.js';
 import { ITEMS, HAND_ITEMS } from '../js/items.js';
 
-const start = (n, cpu = null) => { const L = LEVELS[n - 1]; return new Game({ cove: L.cove, seed: L.seed, level: L, players: levelPlayers(L, fighter('pip', null, { cpu })) }); };
+const start = (n, cpu = null, helpers = []) => { const L = LEVELS[n - 1]; return newGame({ cove: L.cove, seed: L.seed, level: L, players: levelPlayers(L, fighter('pip', null, { cpu, helpers })) }); };
 const until = (g, done, max = 60 * 60 * 5) => { let n = 0; while (!done() && n++ < max) { g.step(); g.world.events.length = 0; } assert.ok(done(), 'never got there'); };
 const lob = (g, power = 10, angle = 120) => { g.me.angle = angle; g.me.power = power; g.throwNow(); }; // a harmless toss behind you
 
@@ -15,12 +18,12 @@ test('all 100 levels are well formed', () => {
   for (const k of Object.values(UNLOCKS)) assert.ok(HAND_ITEMS.includes(k), `${k} is a find`);
   for (const L of LEVELS) {
     const g = start(L.n);
-    assert.ok(L.throws >= 3 && L.star[1] < L.throws, `level ${L.n} stars`);
-    assert.ok(L.goal === 'duel' ? g.world.crabs.length === 2 : g.total >= 1 && g.total === L.count, `level ${L.n} goal`);
+    assert.ok(L.goal === 'surge' || (L.throws >= 3 && L.star[1] < L.throws), `level ${L.n} stars`);
+    assert.ok(L.goal === 'surge' ? g instanceof Surge && g.total === L.count : L.goal === 'duel' ? g.world.crabs.length === 2 : g.total >= 1 && g.total === L.count, `level ${L.n} goal`);
     for (const k of g.hands[0]) assert.ok(ITEMS[k], `level ${L.n} hand`);
     if (L.unlock) assert.ok(g.hands[0].includes(L.unlock), `level ${L.n} hands you its new find`);
     for (const b of g.world.blocks) {
-      assert.ok(Math.abs(b.x - L.spawn[0]) > 200 && b.x < 1580, `level ${L.n} block out of place`);
+      assert.ok(Math.abs(b.x - L.spawn[0]) > (L.goal === 'surge' ? 100 : 200) && b.x < 1580, `level ${L.n} block out of place`);
       assert.ok(b.y + b.h / 2 < L.tide.hi + 1 || b.kind !== 'crab', `level ${L.n} squatter starts under water`);
     }
     // Forts must stand until something hits them.
@@ -33,7 +36,7 @@ test('all 100 levels are well formed', () => {
 });
 
 test('the player always throws first, and a level is the same every time', () => {
-  const a = start(37), b = start(37);
+  const a = start(36), b = start(36);
   until(a, () => a.phase === 'aim'); until(b, () => b.phase === 'aim');
   assert.equal(a.active, 0);
   assert.deepEqual([...a.world.terrain.sand], [...b.world.terrain.sand]);
@@ -192,4 +195,106 @@ test('an online battle ends the same on both phones, even if their physics drift
   assert.equal(a.phase, 'over'); assert.equal(b.phase, 'over');
   assert.equal(a.winner, b.winner);
   assert.deepEqual(a.world.crabs.map((c) => c.hp), b.world.crabs.map((c) => c.hp));
+});
+
+test('twenty stages, each with its own theme, weapon and squatter in time for it', () => {
+  assert.equal(STAGES.length, 20);
+  assert.equal(new Set(STAGES.map((s) => s.name)).size, 20);
+  const met = new Set();
+  for (const L of LEVELS) {
+    const S = STAGES[L.stage];
+    if (L.goal !== 'surge') continue;
+    for (const k of L.kinds) assert.ok(WALKERS[k] && STAGES.slice(0, L.stage + 1).some((q) => q.foe === k), `${k} is too early in level ${L.n}`);
+    L.kinds.forEach((k) => met.add(k));
+    if (S.foe) assert.ok(LEVELS.some((q) => q.stage === L.stage && q.kinds?.includes(S.foe)), `${S.name} shows its ${S.foe}`);
+    assert.equal(L.waves.length, 3);
+    assert.ok(L.waves[2].length > L.waves[0].length, `level ${L.n} ends in a crowd`);
+    assert.ok(S.sides ? L.waves.flat().some((q) => q.side < 0) : L.waves.flat().every((q) => q.side > 0));
+  }
+  assert.equal(met.size, Object.keys(WALKERS).length);
+});
+
+test('surges: doing nothing loses, playing wins, and a revive clears some room', () => {
+  const run = (g, bot) => { let n = 0; while (g.phase !== 'over' && n++ < 60 * 300) { bot?.(1 / 60); g.step(); g.world.events.length = 0; } return g; };
+  const idle = run(start(7));
+  assert.deepEqual([idle.winner, idle.reason], [1, 'ko']);
+  const near = Math.min(...idle.world.walkers.map((q) => Math.abs(q.x - idle.me.x)));
+  idle.resume();
+  for (let i = 0; i < 60; i++) idle.step();
+  assert.ok(idle.phase === 'aim' && Math.min(...idle.world.walkers.map((q) => Math.abs(q.x - idle.me.x))) > near + 50);
+  const g = start(7, null, ['marina']);
+  run(g, surgeBot(g, 0.8));
+  assert.equal(g.winner, 0);
+  assert.equal(g.done, g.total);
+  assert.ok(g.stars() >= 1);
+});
+
+test('surges: weapons recharge, pebbles are always ready, and an early release waits its turn', () => {
+  const g = start(7), hand = g.hands[0].length;
+  g.picked[0] = 1;
+  const kind = g.kind;
+  assert.equal(g.throwNow(), true);
+  assert.equal(g.kind, 'pebble', 'back to pebbles');
+  assert.ok(g.coolOf(kind) > 0.9);
+  assert.equal(g.throwNow(), false);
+  const before = g.world.shots.length;
+  for (let i = 0; i < 40; i++) g.step();
+  assert.ok(g.world.shots.length > before || g.reload > 0, 'the waiting throw went');
+  for (let i = 0; i < 60 * ITEMS[kind].cd; i++) g.step();
+  assert.equal(g.coolOf(kind), 0);
+  assert.equal(g.hands[0].length, hand);
+});
+
+test('every crew member does what they say, in turns and in a surge', () => {
+  const settle = (g, s) => { for (let i = 0; i < 60 * s; i++) { g.step(); g.world.events.length = 0; } };
+  for (const id of Object.keys(CREW)) {
+    const g = start(46, null, [id]);
+    until(g, () => g.phase === 'aim');
+    g.me.hp = 40;
+    const throws = g.throwsLeft, left = g.world.left, hp = g.world.blocks.reduce((n, b) => n + b.hp, 0), xs = g.world.blocks.map((b) => b.x);
+    assert.ok(g.assist(0), id);
+    assert.equal(g.assist(0), false, 'once a level');
+    until(g, () => g.phase === 'aim' || g.phase === 'over');
+    assert.equal(g.throwsLeft, throws, `${id} costs no throw`);
+    const w = g.world;
+    if (id === 'clawdia') assert.equal(g.me.hp, 75);
+    else if (id === 'tango') assert.ok(g.again);
+    else if (id === 'marina') { assert.equal(g.threats.length, 0); assert.ok(w.blocks.some((b, i) => Math.abs(b.x - xs[i]) > 1)); }
+    else assert.ok(w.left < left || w.blocks.reduce((n, b) => n + b.hp, 0) < hp, `${id} hits something`);
+
+    const s = start(49, null, [id]);
+    settle(s, 9);
+    s.me.hp = 40; s.picked[0] = 1; s.throwNow();
+    const crowd = s.world.walkers.length, health = s.world.walkers.reduce((n, q) => n + q.hp, 0);
+    assert.ok(crowd > 1, 'someone to aim at');
+    assert.ok(s.assist(0), id);
+    if (id === 'clawdia') assert.ok(s.me.hp >= 70);
+    else if (id === 'tango') { s.step(); assert.equal(s.coolOf(s.hands[0][1]), 0); }
+    else if (id === 'marina') assert.ok(s.world.walkers.every((q) => q.stun > 0));
+    else { const names = new Set(s.world.walkers); settle(s, 2); assert.ok([...names].reduce((n, q) => n + Math.max(0, q.hp), 0) < health, `${id} hits the crowd`); }
+    assert.ok(s.helpers[0].charge < 0.2);
+  }
+});
+
+test('the clock: dawdle and they go first, but you keep the throw', () => {
+  const g = start(8), throws = g.throwsLeft;
+  until(g, () => g.phase === 'aim');
+  assert.ok(g.limit > 10 && start(1).limit === 0 && LEVELS[95].clock < LEVELS[5].clock);
+  const hp = g.me.hp;
+  until(g, () => g.turn === 1 && g.phase === 'aim');
+  assert.equal(g.throwsLeft, throws);
+  assert.ok(g.me.hp < hp, 'they threw');
+});
+
+test('nets stop a squatter throwing back; a storm bottle reaches one under a roof', () => {
+  const g = start(6), w = g.world;
+  until(g, () => g.phase === 'aim');
+  const t = g.threats[0];
+  t.from.hp = 99;
+  w.blast({ kind: 'kelp', owner: 0, skips: 0 }, t.from.x, t.from.y);
+  assert.ok(!g.armed(t));
+  const c = start(6).world.clone(true), left = c.left;
+  c.impact({ kind: 'bottle', owner: 0, skips: 0, x: 300, y: 300 }, false);
+  for (let i = 0; i < 90; i++) c.step();
+  assert.ok(c.left < left);
 });

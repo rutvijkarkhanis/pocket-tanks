@@ -30,6 +30,9 @@ export class World {
     this.terrain = terrain;
     this.crabs = crabs;
     this.blocks = [];
+    this.walkers = [];        // surges: squatters on the move, see stages.js
+    this.haste = 1;           // surges: stragglers speed up, so a tide never drags on
+    this.mild = false;        // surges: your own blasts barely scratch you
     this.water = 700;
     this.current = 0;
     this.amp = 1;             // strength of the throw in flight (Power conch)
@@ -64,6 +67,27 @@ export class World {
   }
 
   emit(type, data) { if (!this.lite) this.events.push({ type, ...data }); }
+  /** Everyone worth hitting, closest to player 0 first. */
+  targets() {
+    const p = this.crabs[0], f = this.crabs[1], up = (o, y) => ({ o, x: o.x, y });
+    return [...this.walkers.map((q) => up(q, q.y - 16)), ...this.blocks.filter((b) => b.goal).map((b) => up(b, b.y)), ...(f && f.hp > 0 ? [up(f, f.y - 20)] : [])]
+      .sort((a, b) => Math.abs(a.x - p.x) - Math.abs(b.x - p.x));
+  }
+  /** Hurt a target straight away, whatever is in between. */
+  strike({ o, x, y }, n) {
+    this.emit('bolt', { x, y });
+    if (o.walk) { o.stun = Math.max(o.stun, 1.2); this.thump(o, n); }
+    else if (o.goal) this.crack(o, n);
+    else this.hurt(this.crabs.indexOf(o), n);
+  }
+  /** Push everyone away from crab i and leave them dazed. */
+  shove(i, v, stun) {
+    const c = this.crabs[i];
+    for (const q of this.walkers) { q.fly = false; q.air = true; q.vx = (Math.sign(q.x - c.x) || 1) * v; q.vy = -170; q.stun = Math.max(q.stun, stun); }
+    for (const b of this.blocks) if (b.goal || this.walkers.length === 0) { b.vx += (Math.sign(b.x - c.x) || 1) * v * 0.35; b.vy -= 40; }
+    this.crabs.forEach((o, j) => { if (j !== i) { o.vx += (Math.sign(o.x - c.x) || 1) * v; o.vy = -150; o.air = true; } });
+    this.wake();
+  }
   submerged(c) { return c.y - 22 > this.water; }
   get left() { let n = 0; for (const b of this.blocks) if (b.goal) n++; return n; }
   get restless() { return this.rigid && this.blocks.some((b) => !b.sleep); }
@@ -92,6 +116,12 @@ export class World {
     this.shots.push({ kind: 'snipe', owner: -1, dmg, x: b.x, y: sy, vx: (x - b.x) / T, vy: (y - sy - (G * T * T) / 2) / T, age: 0, skips: 0, mode: 'fly', fuse: Infinity, wet: false, dir: Math.sign(x - b.x) });
   }
 
+  /** Throw something for player 0 from x, on an arc that lands on a target. */
+  lob(kind, x, t) {
+    const sy = this.terrain.at(x) - 40, tx = t.x + (t.o.walk && !t.o.air && !(t.o.stun > 0) ? t.o.dir * t.o.speed * 0.9 : 0), T = 1 + Math.abs(tx - x) / 1000;
+    this.spawn(kind, 0, x, sy, (tx - x) / T, (t.y - sy - (G * (ITEMS[kind].heavy || 1) * T * T) / 2) / T);
+  }
+
   spawn(kind, owner, x, y, vx, vy) {
     this.shots.push({ kind, owner, x, y, vx, vy, age: 0, skips: 0, mode: 'fly', fuse: ITEMS[kind].fuse ?? Infinity, wet: y > this.water, dir: Math.sign(vx) || 1 });
   }
@@ -101,6 +131,7 @@ export class World {
     this.tally();
     this.emit('quake', {});
     [...this.blocks].forEach((b, i) => { b.vx += i % 2 ? 40 : -40; b.vy = -60; this.crack(b, b.goal ? 4 : 6); });
+    for (const q of [...this.walkers]) { q.stun = Math.max(q.stun, 1.5); this.thump(q, 8); }
     this.wake();
   }
 
@@ -110,6 +141,7 @@ export class World {
     if (due.length) {
       this.pending = this.pending.filter((p) => p.t > 0);
       for (const p of due) {
+        if (p.bolt) { if (p.bolt.o.hp > 0) this.strike({ o: p.bolt.o, x: p.bolt.o.x, y: p.bolt.o.y - 16 }, p.n); continue; }
         this.spawn(p.kind, p.owner, p.x, p.y, p.vx, p.vy);
         this.emit('drop', { kind: p.kind });
       }
@@ -121,6 +153,7 @@ export class World {
     if (this.lite) return;
     if (this.terrain.moving) { for (let i = 0; i < 3; i++) this.terrain.slump(); this.wake(); }
     for (const c of this.crabs) this.stepCrab(c, dt);
+    for (const q of [...this.walkers]) this.stepWalker(q, dt);
   }
 
   /** Advance one shot. Returns false when it is spent. */
@@ -185,6 +218,7 @@ export class World {
     }
     if (s.owner < 0 && s.age < 0.4) return true; // a squatter's shot clearing its own fort
     if (s.owner >= 0) for (const b of this.blocks) if (reach(s.x, s.y, b) < size) return this.impact(s, true);
+    if (s.owner >= 0) for (const q of this.walkers) if (Math.hypot(s.x - q.x, s.y - (q.y - 17 * q.size)) < 19 * q.size + size) return this.impact(s, true);
     if (s.mode !== 'drill' && s.y >= this.terrain.at(s.x)) return this.impact(s, false);
     return s.x > -300 && s.x < W + 300 && s.age < 12;
   }
@@ -234,6 +268,7 @@ export class World {
           });
           for (const b of [...this.blocks])
             if (b.y + b.h / 2 > this.water + 4 && Math.abs(b.x - s.x) < 330) this.crack(b, b.goal ? 26 : 8);
+          for (const q of [...this.walkers]) if (q.y > this.water + 4 && Math.abs(q.x - s.x) < 330) { q.stun = Math.max(q.stun, 1.5); this.thump(q, 26); }
         }
         return false;
       }
@@ -249,7 +284,14 @@ export class World {
           if (b.goal) this.tnear = Math.min(this.tnear, Math.abs(b.x - s.x));
           if (Math.abs(b.x - s.x) < r + b.w / 2) { b.vy = -330 / Math.sqrt(BLOCKS[b.kind].mass); b.vx += (b.x - s.x) * 0.8; this.crack(b, 5 * k); }
         }
+        for (const q of [...this.walkers]) if (Math.abs(q.x - s.x) < r + 30) { q.fly = false; q.air = true; q.vy = -470 / Math.sqrt(q.size); q.vx += (q.x - s.x) * 1.2; this.thump(q, 10 * k); }
         this.wake();
+        return false;
+      }
+      case 'storm': {
+        this.blast(s, s.x, s.y);
+        this.targets().sort((a, b) => Math.abs(a.x - s.x) - Math.abs(b.x - s.x)).slice(0, 3)
+          .forEach((t, i) => this.pending.push({ t: 0.3 + i * 0.18, bolt: t, n: it.bolt * this.amp }));
         return false;
       }
       case 'castle':
@@ -278,7 +320,9 @@ export class World {
       this.nearest[i] = Math.min(this.nearest[i], d);
       if (d >= r) return;
       const f = 1 - (d / r) ** 1.5;
-      this.hurt(i, dmg * f, s.skips);
+      this.hurt(i, dmg * f * (this.mild && !i && !sniped ? 0.25 : 1), s.skips);
+      if (it.tangle) c.held = true;
+      if (this.mild && !i && !sniped) return;
       if (it.sting) c.sting = it.sting;
       const l = Math.hypot(dx, dy) || 1, push = (it.knock * f) / k;
       c.vx += (dx / l) * push;
@@ -294,7 +338,18 @@ export class World {
       const f = 1 - (d / r) ** 1.5, dx = b.x - x, dy = b.y - y, l = Math.hypot(dx, dy) || 1, push = (it.knock * f) / BLOCKS[b.kind].mass;
       b.vx += (dx / l) * push;
       b.vy += Math.min(0, (dy / l) * push) - push * 0.3;
+      if (it.tangle) b.held = true;
       this.crack(b, dmg * f * (it.vs?.[b.kind] ?? 1));
+    }
+    for (const q of [...this.walkers]) {
+      const dx = q.x - x, dy = q.y - 17 * q.size - y, d = Math.max(0, Math.hypot(dx, dy) - 19 * q.size);
+      if (d >= r) continue;
+      const f = 1 - (d / r) ** 1.5, l = Math.hypot(dx, dy) || 1, push = (it.knock * f) / (q.size * q.size);
+      q.vx += (dx / l) * push; q.vy += Math.min(0, (dy / l) * push) - push * 0.4;
+      if (push > 45) q.air = true;
+      if (it.sting) q.sting = it.sting + 1;
+      if (it.tangle) { q.stun = 4.5; q.tangled = true; if (q.fly) { q.fly = false; q.air = true; } }
+      this.thump(q, dmg * f * (it.vs?.crab ?? 1));
     }
     this.wake();
   }
@@ -312,6 +367,59 @@ export class World {
     this.emit('break', { x: b.x, y: b.y, kind: b.kind, goal: !!b.goal, w: b.w });
     this.wake();
     if (b.kind === 'keg') this.blast({ kind: 'keg', owner: this.thrower, skips: 0, wet: true }, b.x, b.y);
+  }
+
+  /** Damage a walker. */
+  thump(q, n) {
+    n = Math.round(n);
+    if (n < 1 || q.hp <= 0) return;
+    q.hp -= n;
+    if (q.hp > 0) { this.emit('thump', { x: q.x, y: q.y - 44 * q.size, n }); return; }
+    this.walkers = this.walkers.filter((o) => o !== q);
+    this.kos++;
+    this.emit('break', { x: q.x, y: q.y - 16, kind: 'crab', goal: true, w: 34 * q.size, type: q.type });
+    if (q.type === 'keg') this.blast({ kind: 'keg', owner: 0, skips: 0, wet: true }, q.x, q.y - 16);
+  }
+
+  /** Move a walker towards player 0, chewing through anything in the way. */
+  stepWalker(q, dt) {
+    if (q.hp <= 0) return;
+    q.t += dt;
+    q.stun = Math.max(0, q.stun - dt);
+    if (!q.stun) q.tangled = false;
+    if (q.sting > 0) { const was = Math.ceil(q.sting); q.sting -= dt; if (Math.ceil(q.sting) < was) { this.thump(q, 8); if (q.hp <= 0) return; } }
+    const p = this.crabs[0], d = p.x - q.x, floor = this.terrain.at(q.x);
+    if (q.air) {
+      q.vy += G * dt;
+      q.x = clamp(q.x + q.vx * dt, -60, W + 60); q.y += q.vy * dt;
+      if (q.y < floor) return;
+      q.y = floor; q.air = false; q.vx = 0;
+      const v = q.vy; q.vy = 0;
+      if (v > 330) this.thump(q, (v - 330) / 7);
+      return;
+    }
+    if (q.stun) { if (!q.fly) q.y = floor; return; }
+    q.dir = Math.sign(d) || 1;
+    if (q.fly) { // drifts in on a kite, lets go above you
+      q.x += q.dir * q.speed * dt;
+      q.y += (Math.min(floor - 170, p.y - 215) + Math.sin(q.t * 2) * 14 - q.y) * Math.min(1, 1.5 * dt);
+      if (Math.abs(d) < 60) { q.fly = false; q.air = true; q.vx = d; }
+      return;
+    }
+    if (Math.abs(d) < 34 + 12 * q.size && Math.abs(p.y - q.y) < 70) { // got you
+      if (q.type === 'keg') return this.thump(q, 999), this.hurt(0, q.bite);
+      this.hurt(0, q.bite);
+      q.air = true; q.vx = -q.dir * 170 / q.size; q.vy = -190 / q.size; q.stun = 0.5;
+      return;
+    }
+    if (q.lobs > 0 && Math.abs(d) < 560) { q.y = floor; return; }
+    const step = (q.dir * q.speed * this.haste * dt * (q.y > this.water + 10 ? 0.8 : 1)) / (1 + Math.min(1.2, 0.5 * Math.abs(this.terrain.slope(q.x)))), nx = q.x + step, hw = 15 * q.size;
+    for (const b of this.blocks) if (Math.abs(b.x - nx) < b.w / 2 + hw && Math.abs(b.y - (floor - 16)) < b.h / 2 + 14 && Math.sign(b.x - q.x) === q.dir) {
+      if ((q.chew -= dt) <= 0) { q.chew = 0.6; this.crack(b, 3 + q.bite / 3); this.emit('thud', { x: b.x, y: b.y }); }
+      q.y = floor;
+      return;
+    }
+    q.x = nx; q.y = this.terrain.at(nx);
   }
 
   stepBlocks(dt) {

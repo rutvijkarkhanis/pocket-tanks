@@ -1,7 +1,9 @@
 import { clamp, lerp, rng, smooth } from './util.js';
 import { W, H } from './terrain.js';
 
-import { drawCrab, drawGull, drawItem, drawBlock, paint } from './art.js';
+import { drawCrab, drawGull, drawItem, drawBlock, drawWalker, paint } from './art.js';
+import { WALKERS } from './stages.js';
+import { CREW } from './characters.js';
 
 const TAU = Math.PI * 2;
 const SCENES = {
@@ -26,7 +28,7 @@ export class Renderer {
     this.scene = SCENES[cove];
     this.frame = [...frame];
     this.t = 0; this.shake = 0; this.flash = 0;
-    this.bits = []; this.texts = []; this.rings = []; this.gulls = []; this.zaps = [];
+    this.bits = []; this.texts = []; this.rings = []; this.gulls = []; this.zaps = []; this.bolts = [];
     this.trails = new Map(); this.ghosts = [[], []];
     this.throwing = [0, 0];
     this.cam = null; this.pan = null;
@@ -88,10 +90,15 @@ export class Renderer {
       const color = { wood: '#c98b4a', stone: '#8f98a3', glass: '#bff5ee', keg: '#ffd23f', crab: '#3f6fe8' }[e.kind];
       this.spray(e.goal ? 26 : 12, e.x, e.y, { v: e.goal ? 300 : 210, r: e.kind === 'glass' ? 3 : 4.5, color, spread: 6.3, w: e.w * 0.7 });
       if (e.goal) { this.say(e.x, e.y - 34, 'Evicted!', '#ffe04a', 26); this.shake = Math.max(this.shake, 5); }
-    } else if (e.type === 'combo') { this.say(this.cam, 430, `Combo ×${e.n}! +1 throw`, '#ffe04a', 38); }
+    }
+    else if (e.type === 'thump') this.say(e.x, e.y, `−${e.n}`, '#ffffff', 20);
+    else if (e.type === 'streak') this.say(this.cam, 420, `×${e.n}!`, '#ffe04a', 30 + Math.min(24, e.n * 2));
+    else if (e.type === 'bolt') { this.bolts.push({ x: e.x, y: e.y, life: 0 }); this.flash = this.calm.matches ? 0 : 0.12; }
+    else if (e.type === 'surge') { this.shake = e.last ? 14 : 5; for (const x of [this.frame[0], this.frame[1]]) this.spray(e.last ? 60 : 26, x, water, { v: e.last ? 700 : 420, r: 6, color: s.foam, spread: 1.2, w: 120, life: 1.2 }); }
+    else if (e.type === 'combo') { this.say(this.cam, 430, `Combo ×${e.n}! +1 throw`, '#ffe04a', 38); }
     else if (e.type === 'quake') this.shake = 16;
     else if (e.type === 'geyser') { this.shake = Math.max(this.shake, 8); this.spray(60, e.x, e.y, { v: 640, r: 5, color: s.foam, spread: 0.35, w: 60, life: 1.1 }); }
-    else if (e.type === 'counter') this.say(this.cam, 400, 'Incoming!', '#ffb3a6', 32);
+    else if (e.type === 'counter' && !e.soft) this.say(this.cam, 400, 'Incoming!', '#ffb3a6', 32);
     else if (e.type === 'emote') { const b = game.world.crabs[e.who]; this.say(b.x, b.y - 96, e.text, '#ffffff', 26); }
     else if (e.type === 'thud') this.spray(6, e.x, e.y, { v: 120, r: 3, color: s.sand[0] });
     else if (e.type === 'drill') this.spray(20, e.x, e.y, { v: 260, r: 3.5, color: s.sand[0], w: 14 });
@@ -113,8 +120,8 @@ export class Renderer {
     this.throwing = this.throwing.map((v) => Math.max(0, v - dt * 3));
     for (const b of this.bits) { b.life += dt; b.vy += b.g * dt; b.x += b.vx * dt; b.y += b.vy * dt; }
     this.bits = this.bits.filter((b) => b.life < b.max);
-    for (const list of ['texts', 'rings', 'zaps', 'gulls']) {
-      const max = { texts: 1.5, rings: 0.45, zaps: 0.7, gulls: 3 }[list];
+    for (const list of ['texts', 'rings', 'zaps', 'gulls', 'bolts']) {
+      const max = { texts: 1.5, rings: 0.45, zaps: 0.7, gulls: 3, bolts: 0.4 }[list];
       this[list].forEach((o) => (o.life += dt));
       this[list] = this[list].filter((o) => o.life < max);
     }
@@ -189,6 +196,13 @@ export class Renderer {
     this.drawDecor(w);
     if (ui.aim) this.aimGuide(game, ui);
     for (const q of w.blocks) { c.save(); c.translate(q.x, q.y); drawBlock(c, q, q.hp < q.max); c.restore(); }
+    game.helpers.forEach((h, i) => { // the crew, standing behind you
+      const x = game.helperX(i), up = Math.max(0, 0.35 - (game.time - (h.threw ?? -9))) * 60, who = CREW[h.id];
+      c.save(); c.translate(x, w.terrain.at(x) - up); c.scale(0.74, 0.74);
+      drawCrab(c, { shell: who.shell, hat: who.hat, color: who.color, angle: up ? 80 : 45, health: 1, t: t + i * 2.3, throwing: up / 20 });
+      c.restore();
+    });
+    for (const q of w.walkers) { c.save(); c.translate(q.x, q.y); drawWalker(c, q, WALKERS[q.type]); c.restore(); }
     w.crabs.forEach((b, i) => this.crab(game, b, i, ui));
     for (const [shot, tr] of this.trails) this.shot(shot, tr);
     for (const o of this.gulls) {
@@ -198,6 +212,7 @@ export class Renderer {
     this.sea(w, L, R);
     this.menace(game);
     this.effects(w);
+    if (game.level?.dark && !ui.attract) this.night(game);
 
     if (ui.attract) return;
     // Arrow for anything above the top of the view.
@@ -301,7 +316,7 @@ export class Renderer {
 
   crab(game, b, i, ui) {
     const c = this.c, active = game.active === i && game.phase === 'aim', q = game.world.shots[0], k = b.size || 1;
-    const foe = game.world.crabs[1 - i] || game.world.blocks.find((o) => o.goal) || { x: b.x + 100, y: b.y };
+    const foe = game.world.crabs[1 - i] || game.world.blocks.find((o) => o.goal) || game.world.walkers[0] || { x: b.x + 100, y: b.y };
     c.save(); c.translate(b.x, b.y);
     if (b.air) c.rotate(clamp(b.vx / 900, -0.5, 0.5));
     else c.rotate(Math.atan(game.world.terrain.slope(b.x)) * 0.6);
@@ -320,16 +335,25 @@ export class Renderer {
     }
   }
 
+  /** Dark levels: you can only see well near your own lantern and whatever is in the air. */
+  night(game) {
+    const { c } = this, me = game.world.crabs[0], x = this.sx(me.x) * this.d, y = this.sy(me.y - 30) * this.d, r = 620 * this.scale * this.d;
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    const g = c.createRadialGradient(x, y, r * 0.15, x, y, r);
+    g.addColorStop(0, '#04122400'); g.addColorStop(1, '#041224a8');
+    c.fillStyle = g; c.fillRect(0, 0, this.canvas.width, this.canvas.height);
+  }
+
   /** Where squatters are about to throw, and who is about to. */
   menace(game) {
     const { c, t } = this;
     for (const { from, x } of game.threats) {
-      if (!game.world.blocks.includes(from)) continue;
+      if (!game.armed({ from })) continue;
       const y = game.world.terrain.at(x), r = 40 + Math.sin(t * 6) * 4;
       c.strokeStyle = '#10343d'; c.lineWidth = 8; c.beginPath(); c.ellipse(x, y, r, r * 0.3, 0, 0, TAU); c.stroke();
       c.strokeStyle = '#ff5a45'; c.lineWidth = 4; c.stroke();
       c.fillStyle = '#ff5a45'; c.beginPath(); c.moveTo(x - 9, y - 26); c.lineTo(x + 9, y - 26); c.lineTo(x, y - 8); c.fill();
-      const by = from.y - from.h / 2 - 34 + Math.sin(t * 6) * 3; // the thrower, marked with a !
+      const by = (from.walk ? from.y - 34 * from.size : from.y - from.h / 2) - 34 + Math.sin(t * 6) * 3; // the thrower, marked with a !
       c.fillStyle = '#ff5a45'; c.strokeStyle = '#fff'; c.lineWidth = 3; c.beginPath(); c.arc(from.x, by, 12, 0, TAU); c.fill(); c.stroke();
       c.fillStyle = '#fff'; c.fillRect(from.x - 1.8, by - 7, 3.6, 8); c.fillRect(from.x - 1.8, by + 3, 3.6, 3.6);
     }
@@ -413,6 +437,13 @@ export class Renderer {
         for (let x = -330; x <= 330; x += 30) c.lineTo(z.x + x, w.water + 12 + k * 26 + Math.sin(x * 3.1 + k * 9 + Math.floor(z.life * 18) * 5) * 13);
         c.stroke();
       }
+    }
+    for (const b of this.bolts) {
+      const x = (y) => b.x + Math.sin(y * 0.09 + b.x) * 16 * Math.min(1, (b.y - y) / 80), pts = [];
+      for (let y = b.y - 620; y < b.y; y += 34) pts.push([x(y) + ((y * 7) % 13) - 6, y]);
+      pts.push([b.x, b.y]);
+      c.globalAlpha = 1 - b.life / 0.4;
+      for (const [w2, col] of [[11, '#8fe0f5'], [4.5, '#ffffff']]) { c.strokeStyle = col; c.lineWidth = w2; c.beginPath(); pts.forEach(([px, py]) => c.lineTo(px, py)); c.stroke(); }
     }
     c.textAlign = 'center';
     for (const o of this.texts) {
